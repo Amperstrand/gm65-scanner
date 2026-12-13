@@ -77,6 +77,17 @@ impl<UART> Gm65ScannerAsync<UART> {
         self.core.fail(ScannerError::Cancelled);
     }
 
+    /// Back to `Ready` with an empty buffer, as the sync driver does.
+    pub fn reset_to_ready(&mut self) {
+        self.core.reset_to_ready();
+    }
+
+    /// How many codes longer than the buffer were let go of (#119).
+    #[must_use]
+    pub fn overflows(&self) -> u32 {
+        self.core.overflows()
+    }
+
     /// Get scanner settings as bitflags.
     pub async fn get_scanner_settings(&mut self) -> Option<ScannerSettings>
     where
@@ -1646,6 +1657,33 @@ mod tests {
             let mock = MockAsyncUart::new();
             let mut scanner = Gm65ScannerAsync::with_default_config(mock);
             assert!(!scanner.stop_scan().await);
+        });
+    }
+
+    #[test]
+    fn test_read_scan_reads_again_after_a_code_longer_than_the_buffer() {
+        futures_executor::block_on(async {
+            let (buf, len) = init_response_sequence();
+            let chunks: Vec<&[u8]> = (0..len).step_by(7).map(|i| &buf[i..i + 7]).collect();
+            let mock = MockAsyncUart::with_response_sequence(&chunks);
+            let mut scanner = Gm65ScannerAsync::with_default_config(mock.clone());
+            scanner.init().await.expect("the module answers");
+            let mut too_long = vec![b'x'; crate::buffer::MAX_SCAN_SIZE + 10];
+            too_long.extend_from_slice(b"\r\n");
+            mock.inner
+                .borrow_mut()
+                .read_queue
+                .extend_from_slice(&too_long);
+            mock.inner
+                .borrow_mut()
+                .read_queue
+                .extend_from_slice(b"hello\r\n");
+
+            // the code the reader could not hold is said by `None`, once
+            assert_eq!(scanner.read_scan().await, None);
+            assert_eq!(scanner.overflows(), 1);
+            // and the next code is read: the reader is not wedged on the full buffer
+            assert_eq!(scanner.read_scan().await, Some(b"hello".to_vec()));
         });
     }
 
