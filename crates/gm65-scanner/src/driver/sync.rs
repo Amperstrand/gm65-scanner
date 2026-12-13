@@ -482,6 +482,12 @@ where
         self.core.reset_to_ready();
     }
 
+    /// How many codes longer than the buffer were let go of (#119).
+    #[must_use]
+    pub fn overflows(&self) -> u32 {
+        self.core.overflows()
+    }
+
     #[deprecated(
         since = "0.2.0",
         note = "use start_scanning(ScanPolicy::SilentContinuous) — policies own the SETTINGS bits"
@@ -1154,6 +1160,27 @@ mod tests {
         let mock = MockUart::new();
         let mut scanner = Gm65Scanner::with_default_config(mock);
         assert_eq!(scanner.read_scan(), None);
+    }
+
+    #[test]
+    fn test_try_read_scan_reads_again_after_a_code_longer_than_the_buffer() {
+        let (buf, len) = init_response_sequence();
+        let chunks: Vec<&[u8]> = (0..len).step_by(7).map(|i| &buf[i..i + 7]).collect();
+        let mock = MockUart::with_response_sequence(&chunks);
+        let mut scanner = Gm65Scanner::with_default_config(mock.clone());
+        scanner.init().expect("the module answers");
+        let mut too_long = alloc::vec![b'x'; crate::buffer::MAX_SCAN_SIZE + 10];
+        too_long.extend_from_slice(b"\r\nhello\r\n");
+        mock.load_read_queue(&too_long);
+
+        // the code the reader could not hold is let go of, and the next is read:
+        // the reader is not wedged on the full buffer
+        assert_eq!(scanner.try_read_scan(), None);
+        assert_eq!(scanner.overflows(), 1);
+        assert_eq!(
+            scanner.try_read_scan(),
+            Some(alloc::vec![b'h', b'e', b'l', b'l', b'o'])
+        );
     }
 
     #[test]

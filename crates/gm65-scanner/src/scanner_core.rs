@@ -304,6 +304,10 @@ pub struct ScannerCore {
     init_retry_count: u32,
     /// Current index into init_config_sequence().
     config_seq_index: usize,
+    /// A code longer than the buffer came: its bytes are let go of until its end of line.
+    discarding: bool,
+    /// How many codes longer than the buffer were let go of since the scanner was made.
+    overflows: u32,
 }
 
 impl ScannerCore {
@@ -319,6 +323,8 @@ impl ScannerCore {
             init_step: InitStep::Start,
             init_retry_count: 0,
             config_seq_index: 0,
+            discarding: false,
+            overflows: 0,
         }
     }
 
@@ -427,6 +433,8 @@ impl ScannerCore {
         self.detected_model = model;
         self.config.model = model;
         self.init_step = InitStep::Complete;
+        // what was let go of belongs to the scanner there was before
+        self.discarding = false;
     }
 
     /// Fail initialization with an error.
@@ -600,8 +608,25 @@ impl ScannerCore {
     /// - `ScanByteResult::NeedMore` - Need more bytes
     /// - `ScanByteResult::Complete(data)` - Complete scan ready
     /// - `ScanByteResult::BufferOverflow` - Buffer overflow detected
+    ///
+    /// A code longer than the buffer is let go of (#119): `BufferOverflow` is returned
+    /// where its bytes stop fitting, once; the rest of it is dropped up to its end of
+    /// line, and the reader comes back `Ready` for the next code. Nothing of the code
+    /// that was too long is read: a host sees [`ScannerCore::overflows`] move.
     pub fn handle_scan_byte(&mut self, byte: u8) -> ScanByteResult {
+        if self.discarding {
+            // the end of line of the module (`\r\n`): the `\n` after a `\r` is an
+            // empty code, which the reader below lets go of
+            if byte == b'\r' || byte == b'\n' {
+                self.discarding = false;
+                self.reset_to_ready();
+            }
+            return ScanByteResult::NeedMore;
+        }
         if !self.buffer.push(byte) {
+            self.buffer.clear();
+            self.discarding = true;
+            self.overflows = self.overflows.wrapping_add(1);
             self.state = ScannerState::Error(ScannerError::BufferOverflow);
             return ScanByteResult::BufferOverflow;
         }
@@ -656,6 +681,20 @@ impl ScannerCore {
     /// Clear the last scan length.
     pub fn clear_last_scan(&mut self) {
         self.last_scan_len = None;
+    }
+
+    /// How many codes longer than the buffer were let go of since the scanner was made
+    /// (#119). A host that shows why a code was lost reads this after a read came back
+    /// without one.
+    #[must_use]
+    pub fn overflows(&self) -> u32 {
+        self.overflows
+    }
+
+    /// Whether the rest of a code that was too long is being let go of.
+    #[must_use]
+    pub fn is_discarding(&self) -> bool {
+        self.discarding
     }
 
     pub fn reset_to_ready(&mut self) {
@@ -811,6 +850,77 @@ mod tests {
 
         let result = core.handle_scan_byte(0x01);
         assert_eq!(result, ScanByteResult::BufferOverflow);
+    }
+
+    #[test]
+    fn test_code_too_long_is_let_go_of_and_the_next_one_is_read() {
+        let mut core = ScannerCore::with_default_config();
+        core.complete_init(ScannerModel::Gm65);
+        assert_eq!(core.overflows(), 0);
+
+        // a code the buffer cannot hold: said once, where its bytes stop fitting
+        for _ in 0..MAX_SCAN_SIZE {
+            assert_eq!(core.handle_scan_byte(b'x'), ScanByteResult::NeedMore);
+        }
+        assert_eq!(core.handle_scan_byte(b'x'), ScanByteResult::BufferOverflow);
+        assert_eq!(
+            core.state(),
+            ScannerState::Error(ScannerError::BufferOverflow)
+        );
+
+        // the rest of that code, up to its end of line, is let go of: nothing is read
+        // of it, and the reader comes back ready
+        for byte in b"xyz\r\n" {
+            assert_eq!(
+                core.handle_scan_byte(*byte),
+                ScanByteResult::NeedMore,
+                "{byte}"
+            );
+        }
+        assert_eq!(core.state(), ScannerState::Ready, "the reader reads on");
+        assert_eq!(core.overflows(), 1);
+
+        // the next code is read whole
+        for byte in b"hello" {
+            assert_eq!(core.handle_scan_byte(*byte), ScanByteResult::NeedMore);
+        }
+        assert_eq!(
+            core.handle_scan_byte(b'\r'),
+            ScanByteResult::Complete(b"hello".to_vec())
+        );
+        assert_eq!(core.overflows(), 1);
+    }
+
+    #[test]
+    fn test_letting_go_survives_a_new_scan_and_ends_with_a_new_init() {
+        let mut core = ScannerCore::with_default_config();
+        core.complete_init(ScannerModel::Gm65);
+        for _ in 0..=MAX_SCAN_SIZE {
+            core.handle_scan_byte(b'x');
+        }
+        assert!(core.is_discarding());
+        // a scan begun, or a reset, while the rest of the code is still coming: nothing
+        // of that code is read as a code of its own
+        core.begin_scan().expect("initialized");
+        assert!(core.is_discarding());
+        for byte in b"tail\r\nhello\r" {
+            core.handle_scan_byte(*byte);
+        }
+        assert!(!core.is_discarding());
+        assert_eq!(core.state(), ScannerState::ScanComplete);
+
+        // a scanner made anew lets nothing go of the one before
+        for _ in 0..=MAX_SCAN_SIZE {
+            core.handle_scan_byte(b'y');
+        }
+        assert!(core.is_discarding());
+        core.complete_init(ScannerModel::Gm65);
+        assert!(!core.is_discarding());
+        assert_eq!(
+            core.handle_scan_byte(b'\r'),
+            ScanByteResult::NeedMore,
+            "an empty code"
+        );
     }
 
     #[test]

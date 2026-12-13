@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The reader no longer wedges after a code longer than its buffer (#119): the rest of that
+  code is let go of up to its end of line and the reader comes back `Ready`. Before, every
+  byte after it was refused until the scanner was made anew, and a host that reads in a
+  continuous policy never saw a code again.
+
+### Added
+
+- `ScannerCore::overflows`, `ScannerCore::is_discarding`, `Gm65Scanner::overflows` and
+  `Gm65ScannerAsync::overflows`: how many codes longer than the buffer were let go of, and
+  whether one is being let go of (#119)
+- `Gm65ScannerAsync::reset_to_ready`, for parity with the sync driver
+
 ## [0.2.0] - 2026-04-12
 
 ### Added
