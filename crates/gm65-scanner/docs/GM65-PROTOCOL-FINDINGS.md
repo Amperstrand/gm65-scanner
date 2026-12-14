@@ -109,6 +109,8 @@ The scanner may be at any of these baud rates from a previous session:
 
 Probe sequence: try reading `SERIAL_ADDR` at 9600, then 57600, then 115200. If the scanner responds with a valid 7-byte response, it's detected.
 
+Note: In `specter-diy` (`_update_scanner_model`), model identity is determined by which command protocol answers (`5A 00 ... A5` ASCII frames for M3Y vs `7E 00 ... AB CD` binary register frames for GM65), not by baud rate alone. `gm65-scanner` currently implements the GM65 binary register protocol only, so any module answering the GM65 probe across 115200/9600/57600 is reported as `ScannerModel::Gm65`.
+
 ## UART Configuration
 
 | Parameter | Value |

@@ -1446,7 +1446,7 @@ mod tests {
     }
 
     #[test]
-    fn test_init_multi_baud_m3y_retained_at_57600() {
+    fn test_init_multi_baud_gm65_retained_at_57600() {
         futures_executor::block_on(async {
             let baud = Rc::new(Cell::new(115200u32));
             let module_at_115200 = Rc::new(Cell::new(false));
@@ -1479,7 +1479,7 @@ mod tests {
     }
 
     #[test]
-    fn test_init_scanner_multi_baud_m3y_retained_at_57600() {
+    fn test_init_scanner_multi_baud_gm65_retained_at_57600() {
         futures_executor::block_on(async {
             let baud = Rc::new(Cell::new(115200u32));
             let module_at_115200 = Rc::new(Cell::new(false));
@@ -1498,7 +1498,7 @@ mod tests {
             };
             let (_, model) = crate::driver::baud::init_scanner_multi_baud(mock)
                 .await
-                .expect("ladder recovers the M3Y at 57600");
+                .expect("ladder recovers the module left at 57600");
             assert_eq!(model, ScannerModel::Gm65);
             assert!(module_at_115200.get());
             assert_eq!(baud.get(), 115200);

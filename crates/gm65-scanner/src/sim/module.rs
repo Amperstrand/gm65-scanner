@@ -421,6 +421,9 @@ fn known_suffix(frame: &[u8], command: u8, address: u16, value: &[u8]) -> bool {
 /// - What a factory reset does to the line: registers and baud change at
 ///   once, and the module is silent for no time at all.
 /// - Baud auto-detection, the buzzer, the LEDs, the always-on bit.
+/// - The M3Y ASCII command protocol (`5A 00 ... A5`): only the GM65 binary
+///   register protocol (`7E 00 ... AB CD`) is modelled, matching the crate's
+///   drivers.
 ///
 /// # Example
 ///
@@ -571,6 +574,9 @@ impl VirtualGm65 {
 
     /// Bytes that appear on the line from nowhere in particular: line noise.
     /// They reach the host as they are, with no end of line after them.
+    /// Because scan output on the wire is bare payload + EOL with no start
+    /// delimiter, non-EOL noise injected before a code becomes the start of
+    /// that code; EOL-only noise is skipped by the reader.
     /// Returns `false` when the host listens at another rate.
     pub fn inject_noise(&self, bytes: &[u8]) -> bool {
         self.0.borrow_mut().send_code(bytes)

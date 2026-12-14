@@ -9,10 +9,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Gm65Scanner::try_read_scan` now strips leading leaked 7-byte register-response frames
+  (`strip_leaked_responses`), matching `Gm65Scanner::read_scan` and
+  `Gm65ScannerAsync::read_scan` (#121). Before, a polling host reading through
+  `try_read_scan` received the leaked `02 00 00 01 <val> 33 31` bytes prepended to the
+  decoded payload.
 - The reader no longer wedges after a code longer than its buffer (#119): the rest of that
   code is let go of up to its end of line and the reader comes back `Ready`. Before, every
   byte after it was refused until the scanner was made anew, and a host that reads in a
   continuous policy never saw a code again.
+
+### Changed
+
+- Resolved and un-ignored all three virtual-module scenario findings in
+  `tests/sim_scenarios/` (#121):
+  - `try_read_scan_strips_stale_response_bytes_too` now passes against the fixed blocking
+    read path.
+  - `noise_bytes_between_codes_are_read_as_the_start_of_the_next_code` pins the real
+    wire-format guarantee: decoded QR output is bare payload + EOL (`\r` / `\r\n`) with
+    no start delimiter, so non-EOL noise preceding a code stays attached to that code
+    and framing recovers at EOL.
+  - `a_module_answering_gm65_registers_at_57600_is_reported_as_gm65` pins that baud rate
+    does not identify the model: the crate speaks only the GM65 binary register protocol
+    (`7E 00 ... AB CD`), whereas M3Y uses its own ASCII command protocol (`5A 00 ... A5`),
+    so a module answering the GM65 ladder at 57600 is reported as `ScannerModel::Gm65`.
+  - Documented these protocol and framing boundaries on `ScannerModel`, `ScannerCore`,
+    `driver::baud`, `VirtualGm65`, and `docs/GM65-PROTOCOL-FINDINGS.md`.
 
 ### Added
 

@@ -7,9 +7,11 @@ use core::fmt;
 #[cfg_attr(feature = "defmt", derive(defmt::Format))]
 #[must_use = "ignoring detected scanner model is likely a bug"]
 pub enum ScannerModel {
-    /// GM65 scanner module.
+    /// GM65 scanner module (speaks the `7E 00 ... AB CD` binary register protocol).
     Gm65,
-    /// M3Y scanner module (GM65 variant).
+    /// M3Y scanner module. Reserved for the M3Y ASCII command protocol
+    /// (`5A 00 ... A5`, per specter-diy `src/hosts/qr.py`), which this crate
+    /// does not currently implement; drivers only report [`ScannerModel::Gm65`].
     M3Y,
     /// Unrecognized model (init succeeded but version unknown).
     Generic,
