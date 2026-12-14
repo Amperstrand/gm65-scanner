@@ -105,13 +105,18 @@ impl<S> core::fmt::Debug for InitMultiBaudError<S> {
 /// #     async fn flush(&mut self) -> Result<(), Self::Error> { self.0.flush().await }
 /// # }
 /// # // Doctests are separate crates: the lib's cfg(test) time-driver
-/// # // shim (async_.rs) is not visible, so the rig carries its own.
-/// # use std::sync::atomic::{AtomicU64, Ordering};
-/// # static MOCK_TIME: AtomicU64 = AtomicU64::new(1_000_000_000_000u64);
-/// # #[no_mangle]
-/// # extern "C" fn _embassy_time_now() -> u64 { MOCK_TIME.load(Ordering::Relaxed) }
-/// # #[no_mangle]
-/// # extern "C" fn _embassy_time_schedule_wake(at: u64) { MOCK_TIME.store(at, Ordering::Relaxed) }
+/// # // shim (async_.rs) is not visible, so the rig carries its own —
+/// # // unless the `sim` feature is on, in which case the crate itself
+/// # // provides the (virtual) driver, and two would not link.
+/// # #[cfg(not(feature = "sim"))]
+/// # mod time_driver {
+/// #     use std::sync::atomic::{AtomicU64, Ordering};
+/// #     static MOCK_TIME: AtomicU64 = AtomicU64::new(1_000_000_000_000u64);
+/// #     #[no_mangle]
+/// #     extern "C" fn _embassy_time_now() -> u64 { MOCK_TIME.load(Ordering::Relaxed) }
+/// #     #[no_mangle]
+/// #     extern "C" fn _embassy_time_schedule_wake(at: u64) { MOCK_TIME.store(at, Ordering::Relaxed) }
+/// # }
 /// #
 /// # let outcome = futures_executor::block_on(async {
 /// #     init_scanner_multi_baud(SwitchableUart(DeadUart)).await

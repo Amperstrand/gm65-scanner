@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `Gm65ScannerAsync::overflows`: how many codes longer than the buffer were let go of, and
   whether one is being let go of (#119)
 - `Gm65ScannerAsync::reset_to_ready`, for parity with the sync driver
+- `gm65_scanner::sim`, behind the opt-in `sim` feature (never in `default`; host only, it
+  turns on `std`): a virtual GM65 module and a virtual `embassy-time` clock, so the real
+  drivers run in host tests with no hardware and no real time (`tests/sim_scenarios`), and a
+  pseudo-random byte-stream test of the scan reader (`tests/core_random_streams`)
 
 ## [0.2.0] - 2026-04-12
 

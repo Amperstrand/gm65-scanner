@@ -23,6 +23,9 @@ jobs:
         run: cargo test -p gm65-scanner --features async --lib
       - name: Run doctests (async)
         run: cargo test -p gm65-scanner --features async --doc
+      # The real drivers against the virtual module (the `sim` feature): no hardware.
+      - name: Run tests against the virtual module
+        run: cargo test -p gm65-scanner --features sim
 
   check-features:
     name: Check Features

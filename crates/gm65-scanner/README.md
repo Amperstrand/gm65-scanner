@@ -16,6 +16,7 @@ This driver uses the real GM65 protocol as reverse-engineered from the [specter-
 | `async` | No | `Gm65ScannerAsync<UART>` with `embedded-io-async` traits |
 | `defmt` | No | `defmt::Format` derives on all public types |
 | `hil-tests` | No | Hardware-in-the-loop tests (requires `defmt`) |
+| `sim` | No | `gm65_scanner::sim`: a virtual GM65 module and virtual time, to run the real drivers in host tests (host only, implies `async`) |
 
 ## Sync vs Async
 
@@ -203,6 +204,47 @@ cargo clippy -p gm65-scanner -- -D warnings
 cargo fmt --all -- --check
 ```
 
+### Against the virtual module
+
+The `sim` feature is a model of a GM65 (`gm65_scanner::sim`) and a virtual clock
+that the real `embassy-time` timeouts run on. Nothing waits in real time: an
+init against an absent module costs its full 6.3 s of timeouts and runs in
+milliseconds.
+
+```bash
+cargo test -p gm65-scanner --features sim    # the above, and the sim tests
+```
+
+```rust
+use gm65_scanner::sim::{self, VirtualGm65};
+use gm65_scanner::{init_scanner_multi_baud, ScanPolicy, ScannerDriver};
+
+// A module left at its factory baud.
+let module = VirtualGm65::at_baud(9600);
+let (mut scanner, _model) =
+    sim::run(init_scanner_multi_baud(module.host_uart())).expect("the module answers");
+sim::run(scanner.start_scanning(ScanPolicy::SilentContinuous)).unwrap();
+
+// It decodes a code; the driver reads it.
+module.scan(b"https://example.com/r/abc");
+assert_eq!(sim::run(scanner.read_scan()), Some(b"https://example.com/r/abc".to_vec()));
+
+// The baud ladder, as the module saw it.
+assert_eq!(module.host_bauds(), [9600, 115200]);
+```
+
+The model reads command frames byte by byte at one baud, keeps a register file
+(set, save, factory reset), decodes codes only while its engine is on, and can
+be made to misbehave: garbage or corrupted answers, a UART read error, stale
+bytes in front of a code, line noise, a module that is absent or goes away.
+What it does not model is listed on `VirtualGm65`, starting with the module's
+own timing. It is a model: a test against it shows the driver handles what the
+model does, not what a given unit on a bench does.
+
+A crate that enables `sim` must not also enable `embassy-time/std` or
+`embassy-time/mock-driver`, or define the `embassy-time` driver itself: `sim`
+is the driver.
+
 ### Test Coverage
 
 | Module | What's Covered |
@@ -214,6 +256,8 @@ cargo fmt --all -- --check
 | `driver/types.rs` | Display formatting, config defaults, status fields |
 | `driver/sync.rs` | Mock UART tests: init, ping, get/set setting, trigger/stop, state transitions |
 | `driver/async_.rs` | Mock UART tests: init, ping, get/set setting, trigger/stop, cancel, state transitions |
+| `tests/core_random_streams.rs` | 512 pseudo-random byte streams through the scan reader: the buffer stays bounded, an overflow is counted once, a valid frame after any stream decodes |
+| `tests/sim_scenarios/` | The real drivers against the virtual module: the baud ladder at each baud, an absent module, garbage on the line, codes whole, split and too long, a UART error, both drivers alike |
 
 ## HIL Tests
 

@@ -23,6 +23,11 @@ defmt = ["dep:defmt"]
 # Testing
 hil-tests = ["async", "defmt"]
 
+# Host-only: a virtual GM65 module, the wire to it and a virtual clock, for
+# running the real drivers in tests with no hardware. Never in `default`;
+# makes the crate `std` and provides the `embassy-time` driver.
+sim = ["async"]
+
 [dependencies]
 # Sync (blocking) I/O
 embedded-hal-02 = { package = "embedded-hal", version = "0.2", features = ["unproven"], optional = true }
@@ -47,6 +52,20 @@ embedded-graphics = "0.8"
 # Doctests are compiled as separate crates: they can only use dev-deps,
 # and the consumer-pattern example needs the async IO traits on host.
 embedded-io-async = "0.7"
+# Integration tests link the crate like a consumer: they see dev-deps only,
+# and the sim scenarios need the timeouts the driver runs under.
+embassy-time = { workspace = true }
+
+# No I/O: the scanner core against pseudo-random byte streams.
+[[test]]
+name = "core_random_streams"
+path = "tests/core_random_streams.rs"
+
+# The real drivers against the virtual module (`cargo test --features sim`).
+[[test]]
+name = "sim_scenarios"
+path = "tests/sim_scenarios/main.rs"
+required-features = ["sim"]
 
 [package.metadata.docs.rs]
 all-features = true

@@ -863,7 +863,11 @@ where
     all_pass
 }
 
-#[cfg(test)]
+// The unit tests above never leave a future pending, so a clock that never
+// moves is enough for them. With `sim` on, the crate itself provides the
+// real (virtual) `embassy-time` driver — `crate::sim` — and a binary may
+// define the driver symbols only once.
+#[cfg(all(test, not(feature = "sim")))]
 mod time_driver {
     use core::sync::atomic::{AtomicU64, Ordering};
 
@@ -1667,7 +1671,7 @@ mod tests {
             let chunks: Vec<&[u8]> = (0..len).step_by(7).map(|i| &buf[i..i + 7]).collect();
             let mock = MockAsyncUart::with_response_sequence(&chunks);
             let mut scanner = Gm65ScannerAsync::with_default_config(mock.clone());
-            scanner.init().await.expect("the module answers");
+            let _ = scanner.init().await.expect("the module answers");
             let mut too_long = vec![b'x'; crate::buffer::MAX_SCAN_SIZE + 10];
             too_long.extend_from_slice(b"\r\n");
             mock.inner

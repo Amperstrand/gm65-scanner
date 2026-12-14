@@ -14,6 +14,8 @@
 //! - `sync` (default) — Enables `Gm65Scanner<UART>` with blocking I/O
 //! - `async` — Enables `Gm65ScannerAsync<UART>` with async I/O
 //! - `defmt` — Enables `defmt::Format` derives for logging
+//! - `sim` — Host tests without hardware: a virtual GM65 module, the wire to
+//!   it and a virtual clock ([`sim`]). Never in `default`; turns on `std`.
 //!
 //! # Sync vs Async
 //!
@@ -48,7 +50,11 @@
 //! }
 //! ```
 
-#![no_std]
+#![cfg_attr(not(feature = "sim"), no_std)]
+// Spelled with its path: on a target without `std` the prelude is gone by
+// the time this is expanded, and the reason should still be readable.
+#[cfg(all(feature = "sim", target_os = "none"))]
+::core::compile_error!("the `sim` feature is for host tests: it needs `std`");
 
 extern crate alloc;
 
@@ -60,6 +66,10 @@ pub mod policy;
 pub mod protocol;
 pub mod scanner_core;
 pub mod settings;
+
+/// A virtual GM65 module for host tests (feature `sim`).
+#[cfg(feature = "sim")]
+pub mod sim;
 
 pub use buffer::ScanBuffer;
 pub use decoder::{
