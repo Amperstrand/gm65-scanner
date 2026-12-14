@@ -863,7 +863,11 @@ where
     all_pass
 }
 
-#[cfg(test)]
+// The unit tests above never leave a future pending, so a clock that never
+// moves is enough for them. With `sim` on, the crate itself provides the
+// real (virtual) `embassy-time` driver — `crate::sim` — and a binary may
+// define the driver symbols only once.
+#[cfg(all(test, not(feature = "sim")))]
 mod time_driver {
     use core::sync::atomic::{AtomicU64, Ordering};
 
