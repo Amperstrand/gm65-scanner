@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code is let go of up to its end of line and the reader comes back `Ready`. Before, every
   byte after it was refused until the scanner was made anew, and a host that reads in a
   continuous policy never saw a code again.
+- The decoder takes the UR frames a Specter-DIY shows for a PSBT (#118): `UR:` in capitals,
+  a fountain (`UR:CRYPTO-PSBT/<seq>-<len>/<fragment>`: Bytewords, a CBOR part, the fountain of
+  the legacy behind its generator, and the CRC-32 of the message) and a code in Legacy BC-UR in
+  one frame (`UR:BYTES/<code>`, Bech32), and decodes them to the bytes the references decode
+  them to. The eleven frames of the issue are tests: the ten frames of the fountain give one
+  PSBT, from any frame enough, and the code another. Before, all eleven were classed
+  `PlainText`. A frame that names its place by `<index>-<total>/<hash>/<data>` is read as before.
 
 ### Changed
 

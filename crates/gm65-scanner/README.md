@@ -252,7 +252,8 @@ is the driver.
 | `protocol.rs` | Command frames match specter-diy bytes, response parsing, register addresses |
 | `scanner_core.rs` | State machine, init sequence (all InitAction paths), settings, serial output fix |
 | `buffer.rs` | Push, clear, EOL detection (`\r\n`, `\r`, `\n`), data stripping, overflow |
-| `decoder.rs` | Payload classification, UR fragment parsing, multi-part reassembly, edge cases |
+| `decoder.rs` | Payload classification, the three forms of UR frame (`UR:` in either case, a fountain, a code in Legacy BC-UR in one frame, a part that names its place), multi-part reassembly, edge cases |
+| `bytewords.rs`, `fountain.rs`, `sha256.rs` | The fountain behind `UR:<type>/<seq>-<len>/<fragment>`: Bytewords in the minimal style, CRC-32, the generator of the reference, and the decoder of its parts |
 | `driver/types.rs` | Display formatting, config defaults, status fields |
 | `driver/sync.rs` | Mock UART tests: init, ping, get/set setting, trigger/stop, state transitions |
 | `driver/async_.rs` | Mock UART tests: init, ping, get/set setting, trigger/stop, cancel, state transitions |
