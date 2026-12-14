@@ -31,6 +31,18 @@ fn a_module_left_at_9600_is_found_and_reads() {
 }
 
 #[test]
+fn a_module_left_at_57600_is_found_and_reads() {
+    // The rung `driver/baud.rs` tries for an M3Y. The module that answers there
+    // answered the GM65 register protocol, so it is reported as a GM65: the
+    // baud is not the model (`ScannerModel`).
+    let module = VirtualGm65::at_baud(57600);
+    let mut scanner = bring_up_sync(&module);
+    assert_eq!(module.host_bauds(), [9600, 57600, 115200]);
+    assert!(module.scan(b"found"));
+    assert_eq!(scanner.try_read_scan(), Some(b"found".to_vec()));
+}
+
+#[test]
 fn two_codes_back_to_back_are_read_in_turn() {
     let module = VirtualGm65::at_baud(115200);
     let mut scanner = bring_up_sync(&module);
@@ -100,27 +112,56 @@ fn stale_response_bytes_before_a_code_are_stripped_by_read_scan() {
 }
 
 #[test]
-#[ignore = "defect: sync try_read_scan returns the code without the cleanup \
-            the other read paths apply. scanner_core.rs documents that both \
-            drivers strip a leaked register response in their read paths; \
-            the blocking driver's read_scan does, its try_read_scan does not."]
 fn try_read_scan_strips_stale_response_bytes_too() {
+    // The blocking driver has two read paths, and a host that polls reads the
+    // wire `read_scan` reads: the leak the crate documents (scanner_core.rs
+    // `strip_leaked_responses`) reaches the host through neither.
     let module = VirtualGm65::at_baud(115200);
     let mut scanner = bring_up_sync(&module);
+    module.leak_before_next_code(&success_response(0x01));
     module.leak_before_next_code(&success_response(0x01));
     assert!(module.scan(b"clean"));
     assert_eq!(scanner.try_read_scan(), Some(b"clean".to_vec()));
 }
 
 #[test]
-fn try_read_scan_returns_the_stale_response_bytes_in_front_of_the_code() {
-    // Pins what the crate does today; the test above says what it should do.
+fn a_response_inside_a_code_is_not_stripped_by_either_read_path() {
+    // The strip is at the head of a code only. A register response that comes
+    // after the code's first byte cannot be told from payload bytes, and both
+    // read paths return the code with it inside.
+    for poll in [true, false] {
+        let module = VirtualGm65::at_baud(115200);
+        let mut scanner = bring_up_sync(&module);
+        assert!(module.scan_raw(b"clean"));
+        assert!(module.inject_noise(&success_response(0x01)));
+        assert!(module.inject_noise(b"\r\n"));
+        let read = if poll {
+            scanner.try_read_scan()
+        } else {
+            scanner.read_scan()
+        };
+        assert_eq!(
+            read,
+            Some([b"clean".to_vec(), success_response(0x01)].concat())
+        );
+    }
+}
+
+#[test]
+fn noise_bytes_between_codes_are_read_as_the_start_of_the_next_code() {
+    // As through the async driver: the module sends a code as bare payload up
+    // to an end of line, with nothing to mark where the code starts
+    // (`docs/GM65-PROTOCOL-FINDINGS.md`, "Scan Data Format"), so the reader
+    // cannot tell noise from the first bytes of a code; framing recovers at EOL.
     let module = VirtualGm65::at_baud(115200);
     let mut scanner = bring_up_sync(&module);
-    module.leak_before_next_code(&success_response(0x01));
-    assert!(module.scan(b"clean"));
-    assert_eq!(
-        scanner.try_read_scan(),
-        Some([success_response(0x01), b"clean".to_vec()].concat())
-    );
+    assert!(module.scan(b"first"));
+    assert!(module.inject_noise(&[0x00, 0xFF]));
+    assert!(module.scan(b"second"));
+    assert!(module.scan(b"third"));
+    assert_eq!(scanner.try_read_scan(), Some(b"first".to_vec()));
+    let mut expected = vec![0x00, 0xFF];
+    expected.extend_from_slice(b"second");
+    assert_eq!(scanner.try_read_scan(), Some(expected));
+    assert_eq!(scanner.try_read_scan(), Some(b"third".to_vec()));
 }

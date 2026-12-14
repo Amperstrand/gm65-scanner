@@ -9,10 +9,12 @@
 //!
 //! 1. init at the current baud (normal case — module already at 115200)
 //! 2. on `NotDetected`: walk the recovery ladder — factory-default 9600,
-//!    then 57600 (the M3Y retain rate, `docs/GM65-PROTOCOL-FINDINGS.md`
-//!    "Multi-Baud Rate Probing"; #107) — initing at each step
+//!    then 57600 (`docs/GM65-PROTOCOL-FINDINGS.md` "Multi-Baud Rate Probing";
+//!    #107) — probing with GM65 register frames at each step
 //! 3. if a probe answered: command the module to 115200, switch the host up,
-//!    and finish with a full init at operating baud
+//!    and finish with a full init at operating baud (reporting
+//!    [`crate::ScannerModel::Gm65`], since the module spoke the GM65 register
+//!    protocol)
 
 use crate::driver::types::ScannerError;
 

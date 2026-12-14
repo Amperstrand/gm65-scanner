@@ -79,8 +79,8 @@ fn a_module_left_at_9600_is_found_and_moved_to_115200() {
 
 #[test]
 fn a_module_left_at_57600_is_found_and_reads() {
-    // Pins what the crate does: `driver/baud.rs` tries 57600 for the rate an
-    // M3Y retains, and the module that answers there is reported as a GM65.
+    // The ladder tries 57600 (`driver/baud.rs`); any module that answers the
+    // GM65 register protocol there is moved to 115200 and reported as a GM65.
     let module = VirtualGm65::at_baud(57600);
     let mut scanner = bring_up(&module);
     assert_eq!(scanner.status().model, ScannerModel::Gm65);
@@ -90,13 +90,17 @@ fn a_module_left_at_57600_is_found_and_reads() {
 }
 
 #[test]
-#[ignore = "not implemented: no driver reports ScannerModel::M3Y. The ladder \
-            tries 57600 for the rate an M3Y retains (driver/baud.rs), but the \
-            init in scanner_core.rs marks every module that answers as a GM65."]
-fn a_module_found_at_the_m3y_rate_is_reported_as_an_m3y() {
+fn a_module_answering_gm65_registers_at_57600_is_reported_as_gm65() {
+    // Finding #121: baud rate does not identify the model. In specter-diy
+    // (`src/hosts/qr.py`), M3Y speaks its own ASCII protocol (`5A 00 ... A5`)
+    // and only supports 9600/57600, whereas GM65 speaks binary register frames
+    // (`7E 00 ... AB CD`) and supports 57600 (code 0x03) as well as 9600 and
+    // 115200. This crate speaks only the GM65 register protocol, so a module
+    // that answers the ladder at 57600 and switches to 115200 is a GM65.
     let module = VirtualGm65::at_baud(57600);
     let (_, model) = find(&module);
-    assert_eq!(model, ScannerModel::M3Y);
+    assert_eq!(model, ScannerModel::Gm65);
+    assert_eq!(module.baud(), 115200);
 }
 
 #[test]
@@ -243,17 +247,25 @@ fn stale_response_bytes_before_a_code_are_stripped() {
 }
 
 #[test]
-#[ignore = "defect: bytes that arrive between codes are not framed. The \
-            reader keeps them as the start of the next code, so a code read \
-            after line noise comes back with the noise in front of it."]
-fn noise_bytes_between_codes_are_dropped() {
+fn noise_bytes_between_codes_are_read_as_the_start_of_the_next_code() {
+    // Finding #121: the GM65 scan stream is bare payload + EOL (`\r` or
+    // `\r\n`, `docs/GM65-PROTOCOL-FINDINGS.md` "Scan Data Format", quoted in
+    // `buffer.rs`), with no start-of-frame header, length, or checksum.
+    // Because QR payloads may be arbitrary binary bytes (`PayloadType::Binary`),
+    // non-EOL noise bytes before a code are indistinguishable on the wire from
+    // the start of that code and stay attached to it; framing recovers at the
+    // end of line so the code after it reads clean.
     let module = VirtualGm65::at_baud(115200);
     let mut scanner = bring_up(&module);
     assert!(module.scan(b"first"));
     assert!(module.inject_noise(&[0x00, 0xFF]));
     assert!(module.scan(b"second"));
+    assert!(module.scan(b"third"));
     assert_eq!(sim::run(scanner.read_scan()), Some(b"first".to_vec()));
-    assert_eq!(sim::run(scanner.read_scan()), Some(b"second".to_vec()));
+    let mut expected = vec![0x00, 0xFF];
+    expected.extend_from_slice(b"second");
+    assert_eq!(sim::run(scanner.read_scan()), Some(expected));
+    assert_eq!(sim::run(scanner.read_scan()), Some(b"third".to_vec()));
 }
 
 #[test]

@@ -92,6 +92,7 @@ where
 
     /// Non-blocking incremental scan read.
     /// Drains all available bytes from the UART FIFO in a single call.
+    /// Strips leading leaked register-response frames, matching `read_scan`.
     /// Returns Some(data) when a complete scan is received, None if UART is empty.
     #[must_use]
     pub fn try_read_scan(&mut self) -> Option<Vec<u8>> {
@@ -105,7 +106,13 @@ where
         loop {
             let byte = self.poll_uart()?;
             match self.core.handle_scan_byte(byte) {
-                ScanByteResult::Complete(data) => return Some(data),
+                // A register response that raced in front of the decode is the
+                // module's doing, not something the host parses: `read_scan` and
+                // the async driver strip it (bench 2026-09-10/11), and a host
+                // that polls reads the same wire.
+                ScanByteResult::Complete(data) => {
+                    return Some(crate::scanner_core::strip_leaked_responses(data))
+                }
                 ScanByteResult::BufferOverflow => return None,
                 ScanByteResult::NeedMore => continue,
             }
@@ -1184,6 +1191,33 @@ mod tests {
     }
 
     #[test]
+    fn test_try_read_scan_strips_a_leaked_response_as_read_scan_does() {
+        let (buf, len) = init_response_sequence();
+        let chunks: Vec<&[u8]> = (0..len).step_by(7).map(|i| &buf[i..i + 7]).collect();
+
+        // A register response in front of a decode, as the module sends it.
+        let mut wire = success_response(0x01).to_vec();
+        wire.extend_from_slice(b"clean\r\n");
+
+        for poll in [true, false] {
+            let mock = MockUart::with_response_sequence(&chunks);
+            let mut scanner = Gm65Scanner::with_default_config(mock.clone());
+            let _ = scanner.init().expect("the module answers");
+            mock.load_read_queue(&wire);
+            let read = if poll {
+                scanner.try_read_scan()
+            } else {
+                scanner.read_scan()
+            };
+            assert_eq!(
+                read,
+                Some(alloc::vec![b'c', b'l', b'e', b'a', b'n']),
+                "try_read_scan: {poll}"
+            );
+        }
+    }
+
+    #[test]
     fn test_trigger_and_stop_after_init() {
         let (buf, len) = init_response_sequence();
         let chunks: Vec<&[u8]> = (0..len).step_by(7).map(|i| &buf[i..i + 7]).collect();
@@ -1328,7 +1362,7 @@ mod tests {
     }
 
     #[test]
-    fn test_init_multi_baud_m3y_retained_at_57600_sync() {
+    fn test_init_multi_baud_gm65_retained_at_57600_sync() {
         let baud = Rc::new(Cell::new(115200u32));
         let module_at_115200 = Rc::new(Cell::new(false));
         let (b1, l1) = init_response_sequence();
@@ -1359,7 +1393,7 @@ mod tests {
     }
 
     #[test]
-    fn test_init_scanner_multi_baud_sync_m3y_retained_at_57600() {
+    fn test_init_scanner_multi_baud_sync_gm65_retained_at_57600() {
         let baud = Rc::new(Cell::new(115200u32));
         let module_at_115200 = Rc::new(Cell::new(false));
         let (b1, l1) = init_response_sequence();
@@ -1376,7 +1410,7 @@ mod tests {
             module_at_115200: Rc::clone(&module_at_115200),
         };
         let (_, model) = crate::init_scanner_multi_baud_sync(mock)
-            .expect("sync ladder recovers the M3Y at 57600");
+            .expect("sync ladder recovers the module left at 57600");
         assert_eq!(model, ScannerModel::Gm65);
         assert!(module_at_115200.get());
         assert_eq!(baud.get(), 115200);

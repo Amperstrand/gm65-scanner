@@ -8,7 +8,7 @@
 
 ## Overview
 
-- **Library** (`crates/gm65-scanner/`) — Sans-IO core with sync and async drivers, 149 unit tests (175 with async feature)
+- **Library** (`crates/gm65-scanner/`) — Sans-IO core with sync and async drivers, 190 unit tests (225 with async feature, 248 + 41 integration tests with sim feature)
 - **Firmware** (`examples/stm32f469i-disco/`) — Scanner application for STM32F469I-Discovery board
 
 ## Features
@@ -115,7 +115,7 @@ stateDiagram-v2
 
 | Component | Status | Notes |
 |-----------|--------|-------|
-| Library | Stable | 149 sync tests (175 with async), clippy clean |
+| Library | Stable | 190 sync tests (225 with async, 248 + 41 with sim), clippy clean |
 | Sync firmware | **HW verified** (2026-04-23) | 180MHz, scanner connected, all 4 CDC commands respond (24-141ms). LCD + QR rendering working. |
 | Async firmware | **HW verified** (2026-04-23) | 180MHz, scanner connected, all 4 CDC commands respond (91-152ms, Trigger ~200ms with #53 fix). LCD + touch + LED working. |
 | HIL tests (sync) | 6/6 HW verified | 5 core + 1 QR scan |
@@ -258,7 +258,7 @@ Both firmwares hardware-verified at 180MHz SYSCLK with GM65 scanner connected vi
 cargo test -p gm65-scanner --lib
 ```
 
-**Status**: 149/149 sync tests passing (175 with `--features async`)
+**Status**: 190/190 sync tests passing (225 with `--features async`, 248 lib + 41 integration tests with `--features sim`)
 
 ### Feature Checks
 

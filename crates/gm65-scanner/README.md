@@ -315,6 +315,8 @@ Scanner + USB CDC + LED + LCD display + QR rendering. Embassy executor with conc
 
 ## Known Limitations
 
+- **M3Y ASCII protocol not implemented**: `ScannerModel::M3Y` is reserved for the M3Y ASCII command protocol (`5A 00 ... A5`, per specter-diy `src/hosts/qr.py`). This crate speaks only the GM65 binary register protocol (`7E 00 ... AB CD`), so every responding module (including one recovered from 57600 baud) is reported as `ScannerModel::Gm65`.
+- **Unframed scan payload**: Decoded QR data arrives on the wire as bare payload bytes + `\r`/`\r\n` with no start delimiter or checksum. Leading 7-byte leaked register responses are stripped by all read paths (`read_scan` and `try_read_scan`), and empty EOL lines are skipped, but arbitrary non-EOL line noise arriving right before a code stays attached to that code until the next EOL.
 - **BarType register (0x002C)**: Write is ACKed but not persisted on GM65 firmware 0.87. Not blocking — QR scanning works regardless.
 - **embassy-stm32 USART6 interrupt**: Must be explicitly disabled when using blocking UART with async wrapper. See `hil_test_async.rs` for the pattern.
 - **Ambient barcode detection**: In COMMAND mode, the scanner may detect random barcodes in the environment. HIL timeout tests tolerate this as a pass condition.

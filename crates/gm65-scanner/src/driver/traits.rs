@@ -28,11 +28,13 @@ pub trait ScannerDriverSync {
     fn stop_scan(&mut self) -> bool;
 
     /// Read scanned data (blocking).
+    /// Leading leaked register-response frames are stripped before returning.
     /// Returns Some(data) if a complete scan was read, None on timeout.
     fn read_scan(&mut self) -> Option<alloc::vec::Vec<u8>>;
 
     /// Non-blocking incremental scan read.
     /// Drains all available bytes from the UART FIFO.
+    /// Leading leaked register-response frames are stripped, matching `read_scan`.
     /// Returns Some(data) when a complete scan is received, None if UART is empty.
     #[must_use]
     fn try_read_scan(&mut self) -> Option<alloc::vec::Vec<u8>>;
@@ -71,6 +73,7 @@ pub trait ScannerDriver {
     fn stop_scan(&mut self) -> impl core::future::Future<Output = bool>;
 
     /// Read scanned data (async).
+    /// Leading leaked register-response frames are stripped before returning.
     /// Returns Some(data) if a complete scan was read, None on timeout.
     fn read_scan(&mut self) -> impl core::future::Future<Output = Option<alloc::vec::Vec<u8>>>;
 

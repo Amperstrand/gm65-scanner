@@ -613,6 +613,14 @@ impl ScannerCore {
     /// where its bytes stop fitting, once; the rest of it is dropped up to its end of
     /// line, and the reader comes back `Ready` for the next code. Nothing of the code
     /// that was too long is read: a host sees [`ScannerCore::overflows`] move.
+    ///
+    /// Because the module sends decoded QR data as bare payload bytes followed by an
+    /// end-of-line marker (`\r` or `\r\n`) with no start-of-frame header or length,
+    /// arbitrary non-EOL line noise arriving before a code cannot be distinguished
+    /// from the first bytes of a binary QR payload and is returned as part of that
+    /// code; framing recovers at the end of line. Empty EOL-only lines are dropped
+    /// here, and leading leaked 7-byte register responses are stripped by
+    /// [`strip_leaked_responses`] in the driver read paths.
     pub fn handle_scan_byte(&mut self, byte: u8) -> ScanByteResult {
         if self.discarding {
             // the end of line of the module (`\r\n`): the `\n` after a `\r` is an
