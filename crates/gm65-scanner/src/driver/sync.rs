@@ -1168,7 +1168,7 @@ mod tests {
         let chunks: Vec<&[u8]> = (0..len).step_by(7).map(|i| &buf[i..i + 7]).collect();
         let mock = MockUart::with_response_sequence(&chunks);
         let mut scanner = Gm65Scanner::with_default_config(mock.clone());
-        scanner.init().expect("the module answers");
+        let _ = scanner.init().expect("the module answers");
         let mut too_long = alloc::vec![b'x'; crate::buffer::MAX_SCAN_SIZE + 10];
         too_long.extend_from_slice(b"\r\nhello\r\n");
         mock.load_read_queue(&too_long);
