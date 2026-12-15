@@ -190,20 +190,50 @@ fn garbage_after_bring_up_fails_the_command() {
 }
 
 #[test]
-fn a_corrupted_suffix_is_not_noticed_by_the_parser() {
-    // Pins what the crate does: `Gm65Response::parse` checks the response's
-    // prefix and its length. The last two bytes of a response are not
-    // checked, so a response whose suffix the line corrupted counts as a
-    // good answer, all through init.
+fn a_corrupted_suffix_is_refused() {
+    // `Gm65Response::parse` checks the response's last two bytes as well as
+    // its prefix and its length: a response whose suffix the line corrupted
+    // is not an answer, all through init.
     let module = VirtualGm65::at_baud(115200);
     module.set_reply_mode(ReplyMode::CorruptSuffix);
-    let mut scanner = bring_up(&module);
-    assert_eq!(sim::run(scanner.get_setting(Register::Timeout)), Some(0x14));
-    module.scan(b"still scanning");
+    let before = VirtualClock::now();
+    let outcome = sim::run(init_scanner_multi_baud(module.host_uart()));
+    let ladder_ms = elapsed_ms(before);
+    let failure = outcome
+        .err()
+        .expect("a corrupted suffix is not a detection");
+    assert_eq!(failure.error, ScannerError::NotDetected);
+    let mut scanner = failure.scanner;
+    // Not a scanner that was brought up: nothing it needs init for works.
+    assert!(!scanner.status().initialized);
+    // Nothing was written: init stopped at its first read.
+    assert_eq!(module.register(Register::Timeout), 0x00);
+    // The module is asked still, and nothing it answers is taken for a value.
+    assert_eq!(sim::run(scanner.get_setting(Register::Timeout)), None);
+    assert!(!sim::run(scanner.set_setting(Register::Timeout, 0x14)));
     assert_eq!(
-        sim::run(scanner.read_scan()),
-        Some(b"still scanning".to_vec())
+        sim::run(scanner.start_scanning(ScanPolicy::SilentContinuous)),
+        Err(ScannerError::NotInitialized)
     );
+    // The module heard that read: it is the answer that was refused.
+    let timeout_reads = module
+        .host_frames()
+        .iter()
+        .filter(|frame| {
+            frame.command == gm65_scanner::protocol::CMD_GET_PARAM
+                && frame.address == Register::Timeout as u16
+        })
+        .count();
+    assert_eq!(timeout_reads, 1);
+    // The suffix alone: whole again, the same scanner finds the same module.
+    module.set_reply_mode(ReplyMode::Honest);
+    assert_eq!(sim::run(scanner.init()), Ok(ScannerModel::Gm65));
+    assert_eq!(sim::run(scanner.get_setting(Register::Timeout)), Some(0x14));
+    // Bounded, as against garbage: the module answers at once at 115200, so
+    // that init costs only its two 50 ms drains, and the two rungs it does
+    // not speak time out: 100 + 2 x 2100 ms.
+    assert_eq!(ladder_ms, 4300);
+    assert_eq!(module.host_bauds(), [9600, 57600, 115200]);
 }
 
 // ------------------------------------------------------------------------

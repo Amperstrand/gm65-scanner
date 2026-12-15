@@ -3,10 +3,10 @@
 //! waiting, and everything the module sends is already on the wire.
 
 use embedded_io_async::ErrorKind;
-use gm65_scanner::sim::{BlockingHostUart, VirtualGm65};
+use gm65_scanner::sim::{BlockingHostUart, ReplyMode, VirtualGm65};
 use gm65_scanner::{
-    init_scanner_multi_baud_sync, Gm65Scanner, ScanPolicy, ScannerDriverSync, ScannerError,
-    ScannerModel, ScannerState,
+    init_scanner_multi_baud_sync, Gm65Scanner, Register, ScanPolicy, ScannerDriverSync,
+    ScannerError, ScannerModel, ScannerState,
 };
 
 use super::support::{success_response, too_long_code};
@@ -53,6 +53,45 @@ fn two_codes_back_to_back_are_read_in_turn() {
     // Nothing left on the wire.
     assert_eq!(scanner.try_read_scan(), None);
     assert_eq!(module.unread_bytes(), 0);
+}
+
+#[test]
+fn a_corrupted_suffix_is_refused() {
+    // As through the async driver: a response whose last two bytes the line
+    // corrupted is not an answer, all through init.
+    let module = VirtualGm65::at_baud(115200);
+    module.set_reply_mode(ReplyMode::CorruptSuffix);
+    let outcome = init_scanner_multi_baud_sync(module.host_uart().blocking());
+    let failure = outcome
+        .err()
+        .expect("a corrupted suffix is not a detection");
+    assert_eq!(failure.error, ScannerError::NotDetected);
+    let mut scanner = failure.scanner;
+    // Not a scanner that was brought up: nothing it needs init for works.
+    assert!(!scanner.status().initialized);
+    // Nothing was written: init stopped at its first read.
+    assert_eq!(module.register(Register::Timeout), 0x00);
+    // The module is asked still, and nothing it answers is taken for a value.
+    assert_eq!(scanner.get_setting(Register::Timeout), None);
+    assert_eq!(
+        scanner.start_scanning(ScanPolicy::SilentContinuous),
+        Err(ScannerError::NotInitialized)
+    );
+    // The module heard that read: it is the answer that was refused.
+    let timeout_reads = module
+        .host_frames()
+        .iter()
+        .filter(|frame| {
+            frame.command == gm65_scanner::protocol::CMD_GET_PARAM
+                && frame.address == Register::Timeout as u16
+        })
+        .count();
+    assert_eq!(timeout_reads, 1);
+    // The suffix alone: whole again, the same scanner finds the same module.
+    module.set_reply_mode(ReplyMode::Honest);
+    assert_eq!(scanner.init(), Ok(ScannerModel::Gm65));
+    assert_eq!(scanner.get_setting(Register::Timeout), Some(0x14));
+    assert_eq!(module.host_bauds(), [9600, 57600, 115200]);
 }
 
 #[test]

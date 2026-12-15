@@ -20,7 +20,7 @@ pub use crate::settings::{config, AimSetting, LightSetting, ReadMode, ScannerSet
 
 /// Strip leading leaked register-response frames from scan data.
 ///
-/// GM65 register responses (`02 00 00 01 <val> 00 33 31`, protocol.rs
+/// GM65 register responses (`02 00 00 01 <val> 33 31`, protocol.rs
 /// `RESPONSE_PREFIX`) race decodes onto the same wire; a response that
 /// lands between a trigger ACK and a decode is consumed by the scan
 /// buffer and prepends itself to the payload (bench 2026-09-10/11).

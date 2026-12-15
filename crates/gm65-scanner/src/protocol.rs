@@ -24,6 +24,10 @@
 //! - Byte 4: the register value (for get_setting responses)
 //! - Bytes 5-6: `33 31` (constant suffix)
 //!
+//! A frame is a response only with all three parts in place: 7 bytes, the
+//! prefix at bytes 0-3 and the suffix at bytes 5-6. [`Gm65Response::parse`]
+//! returns [`Gm65Response::Invalid`] for anything else.
+//!
 //! **CRITICAL**: Responses do NOT start with `7E 00` and do NOT end with `0x55`.
 //! The datasheet protocol description is misleading/incorrect.
 
@@ -47,6 +51,10 @@ pub const SAVE_SENTINEL: [u8; 2] = [0xDE, 0xC8];
 /// Response prefix: `02 00 00 01` indicates a successful operation.
 // GM65: **Critical**: Responses do NOT start with `7E 00` and do NOT end with `0x55`. The datasheet's response format is wrong.
 pub const RESPONSE_PREFIX: [u8; 4] = [0x02, 0x00, 0x00, 0x01];
+
+/// The last two bytes of every response: `33 31` at bytes 5 and 6.
+// GM65: | Suffix | 5-6 | Always `33 31` |
+pub const RESPONSE_SUFFIX: [u8; 2] = [0x33, 0x31];
 
 /// Expected response frame length in bytes.
 // GM65: For `get_setting` queries, the scanner responds with exactly 7 bytes:
@@ -305,13 +313,22 @@ pub enum Gm65Response {
     Invalid,
 }
 
+/// Whether `data` is a whole response frame: [`RESPONSE_LEN`] bytes, the
+/// [`RESPONSE_PREFIX`] at bytes 0-3 and the [`RESPONSE_SUFFIX`] at bytes 5-6.
+fn is_response_frame(data: &[u8]) -> bool {
+    data.len() == RESPONSE_LEN && data[..4] == RESPONSE_PREFIX && data[5..] == RESPONSE_SUFFIX
+}
+
 impl Gm65Response {
     /// Parse a 7-byte response frame.
     ///
-    /// Returns `SuccessWithValue(v)` if the prefix matches, where `v` is
-    /// byte 4 of the response. Returns `Invalid` for wrong length or prefix.
+    /// Returns `SuccessWithValue(v)` for a frame of exactly 7 bytes whose
+    /// bytes 0-3 are the prefix `02 00 00 01` and whose bytes 5-6 are the
+    /// suffix `33 31`; `v` is byte 4. Returns `Invalid` for anything else:
+    /// a wrong length, a wrong prefix, or a suffix that is missing or
+    /// corrupted.
     pub fn parse(data: &[u8]) -> Self {
-        if data.len() != RESPONSE_LEN || data[0..4] != RESPONSE_PREFIX {
+        if !is_response_frame(data) {
             return Gm65Response::Invalid;
         }
         Gm65Response::SuccessWithValue(data[4])
@@ -324,10 +341,13 @@ impl Gm65Response {
 
     /// Parse a set-setting response.
     ///
-    /// Returns `Success` (no value) if the prefix matches, `Invalid` otherwise.
+    /// Returns `Success` (no value) for a frame of exactly 7 bytes whose
+    /// bytes 0-3 are the prefix `02 00 00 01` and whose bytes 5-6 are the
+    /// suffix `33 31`; `Invalid` for anything else.
     /// Note: the actual driver code uses [`Self::parse()`] for all response types.
+    // GM65: For `set_setting` commands, the response is the same 7-byte format (value byte may be ignored).
     pub fn parse_set_response(data: &[u8]) -> Self {
-        if data.len() != RESPONSE_LEN || data[0..4] != RESPONSE_PREFIX {
+        if !is_response_frame(data) {
             return Gm65Response::Invalid;
         }
         Gm65Response::Success
@@ -499,6 +519,118 @@ mod tests {
         let resp = [0x02, 0x00, 0x00, 0x01];
         let parsed = Gm65Response::parse_get_response(&resp);
         assert_eq!(parsed, Gm65Response::Invalid);
+    }
+
+    /// A response frame around `value`: the prefix, the value, the suffix.
+    fn response(value: u8, suffix: [u8; 2]) -> [u8; 7] {
+        [0x02, 0x00, 0x00, 0x01, value, suffix[0], suffix[1]]
+    }
+
+    /// What byte 4 can be: what a read returns, what a write is
+    /// acknowledged with, and a byte that is no setting of this crate (an
+    /// error value). The parser has no table of values, so byte 4 rides
+    /// along as it is; the suffix is what decides.
+    const RESPONSE_VALUES: [(&str, u8); 3] = [
+        ("a read's value", 0x87),
+        ("a write's acknowledgement", 0x00),
+        ("an error value", 0xFF),
+    ];
+
+    /// The suffix with one byte changed, swapped, or missing.
+    const DAMAGED_SUFFIXES: [(&str, [u8; 2]); 5] = [
+        ("first byte changed", [0x32, 0x31]),
+        ("second byte changed", [0x33, 0x30]),
+        ("swapped", [0x31, 0x33]),
+        ("missing", [0x00, 0x00]),
+        ("missing, line noise in its place", [0x7E, 0xAB]),
+    ];
+
+    #[test]
+    fn test_parse_response_with_the_suffix() {
+        for (what, value) in RESPONSE_VALUES {
+            let resp = response(value, RESPONSE_SUFFIX);
+            assert_eq!(
+                Gm65Response::parse(&resp),
+                Gm65Response::SuccessWithValue(value),
+                "{what}"
+            );
+            assert_eq!(
+                Gm65Response::parse_get_response(&resp),
+                Gm65Response::SuccessWithValue(value),
+                "{what}"
+            );
+            assert_eq!(
+                Gm65Response::parse_set_response(&resp),
+                Gm65Response::Success,
+                "{what}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_parse_response_with_a_damaged_suffix_is_invalid() {
+        for (what, value) in RESPONSE_VALUES {
+            for (damage, suffix) in DAMAGED_SUFFIXES {
+                let resp = response(value, suffix);
+                assert_eq!(
+                    Gm65Response::parse(&resp),
+                    Gm65Response::Invalid,
+                    "{what}, suffix {damage}"
+                );
+                assert_eq!(
+                    Gm65Response::parse_get_response(&resp),
+                    Gm65Response::Invalid,
+                    "{what}, suffix {damage}"
+                );
+                assert_eq!(
+                    Gm65Response::parse_set_response(&resp),
+                    Gm65Response::Invalid,
+                    "{what}, suffix {damage}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_parse_response_cut_before_its_suffix_is_invalid() {
+        // The frame stops before the suffix is whole.
+        for (what, value) in RESPONSE_VALUES {
+            let resp = response(value, RESPONSE_SUFFIX);
+            for len in [0, 4, 5, 6] {
+                assert_eq!(
+                    Gm65Response::parse(&resp[..len]),
+                    Gm65Response::Invalid,
+                    "{what}, {len} bytes"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn test_parse_every_value_needs_the_suffix() {
+        // Byte 4 is never looked at for the decision: all 256 of them are
+        // good with the suffix and refused without it.
+        for value in 0..=255u8 {
+            assert_eq!(
+                Gm65Response::parse(&response(value, RESPONSE_SUFFIX)),
+                Gm65Response::SuccessWithValue(value)
+            );
+            assert_eq!(
+                Gm65Response::parse(&response(value, [0x00, 0x00])),
+                Gm65Response::Invalid
+            );
+        }
+    }
+
+    #[test]
+    fn test_parse_leaves_the_find_baud_echo_to_its_own_parser() {
+        // The find-baud echo is the other shape the protocol document
+        // gives, `02 00 00 02 <code_lo> <code_hi> ..`: not a response
+        // frame, even where its last two bytes happen to be `33 31`, and
+        // still read by `parse_find_baud_response`.
+        let echo = [0x02, 0x00, 0x00, 0x02, 0x39, 0x01, 0x33, 0x31];
+        assert_eq!(Gm65Response::parse(&echo), Gm65Response::Invalid);
+        assert_eq!(parse_find_baud_response(&echo), Some(0x0139));
     }
 
     #[test]

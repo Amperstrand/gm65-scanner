@@ -832,17 +832,19 @@ mod tests {
     }
 
     #[test]
-    fn corrupt_suffix_answers_are_still_parsed() {
-        // Pins what the crate's parser does: it checks the prefix and the
-        // length, not the last two bytes.
+    fn corrupt_suffix_answers_are_refused() {
+        // Pins what the crate's parser does: it checks the last two bytes
+        // as well as the prefix and the length.
         let mut module = present();
         module.reply_mode = ReplyMode::CorruptSuffix;
         let reply = get(&mut module, Register::Settings);
         assert_eq!(reply, [0x02, 0x00, 0x00, 0x01, 0xD1, 0x00, 0x00]);
         assert_eq!(
             protocol::Gm65Response::parse(&reply),
-            protocol::Gm65Response::SuccessWithValue(0xD1)
+            protocol::Gm65Response::Invalid
         );
+        // The register was still read: only the answer is wrong.
+        assert_eq!(module.host_frames.len(), 1);
     }
 
     #[test]
