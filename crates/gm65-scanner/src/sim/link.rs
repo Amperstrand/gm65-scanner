@@ -31,6 +31,11 @@ pub(crate) struct Wire {
     pub(crate) unheard_bytes: usize,
     /// Codes the module decoded while the host listened at another rate.
     pub(crate) lost_codes: u32,
+    /// A code to send once the host has found the wire empty this many more
+    /// times (`VirtualGm65::scan_after_empty_polls`).
+    pub(crate) late_code: Option<(u32, Vec<u8>)>,
+    /// How many times the host read its UART and found nothing.
+    pub(crate) empty_polls: u64,
 }
 
 impl Wire {
@@ -44,6 +49,8 @@ impl Wire {
             host_bauds: Vec::new(),
             unheard_bytes: 0,
             lost_codes: 0,
+            late_code: None,
+            empty_polls: 0,
         }
     }
 
@@ -100,6 +107,37 @@ impl Wire {
         if let Some(waker) = self.read_waker.take() {
             waker.wake();
         }
+    }
+
+    /// The module decodes `bytes` now and sends them, with an end of line
+    /// when `with_eol`: what `VirtualGm65::scan` and its kin come to. `false`
+    /// only when the decode engine is off; a host at another rate loses the
+    /// bytes ([`Wire::lost_codes`]), and `true` is returned all the same.
+    pub(crate) fn deliver(&mut self, bytes: &[u8], with_eol: bool) -> bool {
+        if !self.module.engine_on() {
+            self.module.missed_scans += 1;
+            return false;
+        }
+        let mut sent = std::mem::take(&mut self.module.leak);
+        sent.extend_from_slice(bytes);
+        if with_eol {
+            sent.extend_from_slice(b"\r\n");
+        }
+        self.send_code(&sent);
+        true
+    }
+
+    /// Send the late code, if the host has found the wire empty as many times
+    /// as was asked for: this read is the last of them.
+    fn send_late_code(&mut self) {
+        let Some((polls, code)) = self.late_code.take() else {
+            return;
+        };
+        if polls > 1 {
+            self.late_code = Some((polls - 1, code));
+            return;
+        }
+        self.deliver(&code, true);
     }
 
     fn fill(&mut self, buf: &mut [u8]) -> usize {
@@ -182,7 +220,10 @@ impl BaudSwitch for HostUart {
 /// blocking `Read` and `Write`, plus [`BaudSwitch`].
 ///
 /// Made by [`HostUart::blocking`]. A read with nothing waiting answers
-/// `WouldBlock`; the blocking driver's own polling does the waiting.
+/// `WouldBlock`; the blocking driver's own polling does the waiting. Each
+/// such read is one of the module's
+/// [`empty_polls`](super::VirtualGm65::empty_polls), its clock for a code
+/// that arrives [`later`](super::VirtualGm65::scan_after_empty_polls).
 #[derive(Debug)]
 pub struct BlockingHostUart(HostUart);
 
@@ -206,6 +247,10 @@ impl embedded_hal_02::serial::Read<u8> for BlockingHostUart {
         let mut wire = self.0 .0.borrow_mut();
         if wire.read_error.take().is_some() {
             return Err(nb::Error::Other(()));
+        }
+        if wire.to_host.is_empty() {
+            wire.empty_polls += 1;
+            wire.send_late_code();
         }
         wire.to_host.pop_front().ok_or(nb::Error::WouldBlock)
     }

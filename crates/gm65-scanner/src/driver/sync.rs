@@ -81,6 +81,9 @@ where
     }
 
     /// Poll UART for a single byte (non-blocking).
+    /// A UART error reads as an empty wire too (`None`): it is not reported,
+    /// and the bytes of that error are lost. `try_read_scan` says what that
+    /// means for a code.
     #[must_use]
     pub fn poll_uart(&mut self) -> Option<u8> {
         match self.uart.read() {
@@ -94,6 +97,14 @@ where
     /// Drains all available bytes from the UART FIFO in a single call.
     /// Strips leading leaked register-response frames, matching `read_scan`.
     /// Returns Some(data) when a complete scan is received, None if UART is empty.
+    /// A UART error met during the poll is not reported: it reads as an empty
+    /// wire. `None` comes back, the error leaves the scanner's state as it was,
+    /// and the bytes of that error are lost. `read_scan` does report it
+    /// (`Error(UartError)`). This stays (2026-12-15): a poll has no channel for
+    /// an error, and `Error` on a transient overrun would silence the scanner
+    /// until a new init, which is worse.
+    /// `a_uart_error_is_reported_by_read_scan_alone` in
+    /// `tests/sim_scenarios/sync_scenarios.rs` pins it.
     #[must_use]
     pub fn try_read_scan(&mut self) -> Option<Vec<u8>> {
         if !self.core.is_initialized() {

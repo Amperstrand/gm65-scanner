@@ -406,7 +406,11 @@ fn known_suffix(frame: &[u8], command: u8, address: u16, value: &[u8]) -> bool {
 ///   continuous or induction. In command mode the module acknowledges
 ///   ScanEnable writes and does not scan, unless
 ///   [`set_command_trigger_scans`](Self::set_command_trigger_scans) says
-///   this unit's firmware does. In manual mode it never scans.
+///   this unit's firmware does. In manual mode it never scans. A code can be
+///   asked for later, on the virtual clock
+///   ([`scan_after`](Self::scan_after)) or, for the blocking driver, after
+///   so many of its empty polls
+///   ([`scan_after_empty_polls`](Self::scan_after_empty_polls)).
 /// - **Faults**: garbage or corrupted answers
 ///   ([`set_reply_mode`](Self::set_reply_mode)), a UART read error
 ///   ([`inject_read_error`](Self::inject_read_error)), stale bytes on the
@@ -537,7 +541,11 @@ impl VirtualGm65 {
         self.deliver(bytes, false)
     }
 
-    /// [`scan`](Self::scan), once the clock has moved `delay` further.
+    /// [`scan`](Self::scan), once the clock has moved `delay` further. The
+    /// clock moves only under [`run`](super::run) and
+    /// [`VirtualClock::advance`](super::VirtualClock::advance): the blocking
+    /// driver runs neither, and takes a code
+    /// [after so many empty polls](Self::scan_after_empty_polls) instead.
     pub fn scan_after(&self, delay: Duration, code: &[u8]) {
         let module = self.clone();
         let code = code.to_vec();
@@ -546,19 +554,17 @@ impl VirtualGm65 {
         });
     }
 
+    /// [`scan`](Self::scan), sent by the host's `polls`-th read that finds
+    /// the wire empty: a code that arrives while the blocking driver is
+    /// reading, which waits by polling and has no clock. Zero or one is the
+    /// next such read. Like [`scan`](Self::scan), it is sent only while
+    /// [`engine_on`](Self::engine_on).
+    pub fn scan_after_empty_polls(&self, polls: u32, code: &[u8]) {
+        self.0.borrow_mut().late_code = Some((polls, code.to_vec()));
+    }
+
     fn deliver(&self, bytes: &[u8], with_eol: bool) -> bool {
-        let mut wire = self.0.borrow_mut();
-        if !wire.module.engine_on() {
-            wire.module.missed_scans += 1;
-            return false;
-        }
-        let mut sent = std::mem::take(&mut wire.module.leak);
-        sent.extend_from_slice(bytes);
-        if with_eol {
-            sent.extend_from_slice(b"\r\n");
-        }
-        wire.send_code(&sent);
-        true
+        self.0.borrow_mut().deliver(bytes, with_eol)
     }
 
     /// Stale bytes the module sends before its next code: what a module
@@ -642,6 +648,13 @@ impl VirtualGm65 {
     /// Codes decoded while the host listened at another rate.
     pub fn lost_codes(&self) -> u32 {
         self.0.borrow().lost_codes
+    }
+
+    /// How many times the host read its UART and found nothing: what a
+    /// blocking read's waiting is made of, and the clock of a code that
+    /// arrives [`after so many empty polls`](Self::scan_after_empty_polls).
+    pub fn empty_polls(&self) -> u64 {
+        self.0.borrow().empty_polls
     }
 
     /// Frames read whole whose suffix the module did not know.

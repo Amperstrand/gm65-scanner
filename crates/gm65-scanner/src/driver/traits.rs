@@ -36,6 +36,12 @@ pub trait ScannerDriverSync {
     /// Drains all available bytes from the UART FIFO.
     /// Leading leaked register-response frames are stripped, matching `read_scan`.
     /// Returns Some(data) when a complete scan is received, None if UART is empty.
+    /// As `Gm65Scanner` implements it, a UART error met during the poll is not
+    /// reported either: it reads as an empty wire. `None` comes back, the error
+    /// leaves the scanner's state as it was, and the bytes of that error are
+    /// lost. `read_scan` does report it (`Error(UartError)`), and
+    /// `a_uart_error_is_reported_by_read_scan_alone` in
+    /// `tests/sim_scenarios/sync_scenarios.rs` pins this (2026-12-15).
     #[must_use]
     fn try_read_scan(&mut self) -> Option<alloc::vec::Vec<u8>>;
 
