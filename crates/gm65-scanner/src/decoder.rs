@@ -5,7 +5,7 @@
 //! and Bech32 are the `ur`, `minicbor` and `bech32` crates': what is this
 //! crate's own is the classification, the reading of a frame's header for
 //! [`ParsedUrFragment`], the progress of a sequence, and the limits a frame is
-//! held to.
+//! held to ([`UrLimits`]).
 
 extern crate alloc;
 
@@ -24,7 +24,8 @@ const CASHU_V4_PREFIX: &[u8] = b"cashuB";
 const CASHU_V3_PREFIX: &[u8] = b"cashuA";
 const UR_PREFIX: &[u8] = b"ur:";
 
-/// The most bytes a frame holds that the decoder reads.
+/// The most bytes a frame holds that a decoder reads by default: the
+/// `max_frame_bytes` of [`UrLimits::DEFAULT`].
 ///
 /// The frames come from a QR code. A QR code holds fewer than 3000 bytes
 /// (version 40, level L: 2953), and the Specter-DIY, whose frames #118 shows,
@@ -34,7 +35,8 @@ const UR_PREFIX: &[u8] = b"ur:";
 /// that says more is refused before anything is made for it.
 pub const MAX_UR_FRAME_BYTES: usize = 4096;
 
-/// The most fragments a fountain cuts its message in.
+/// The most fragments a fountain cuts its message in, by default: the
+/// `max_fragments` of [`UrLimits::DEFAULT`].
 ///
 /// The fountain of `ur` makes a list of the indexes of the fragments, as long
 /// as the count the frame names, for every frame that mixes fragments, before
@@ -47,7 +49,8 @@ pub const MAX_UR_FRAME_BYTES: usize = 4096;
 /// makes a place for each part it names.
 pub const MAX_UR_FRAGMENTS: usize = 256;
 
-/// The most bytes a message of a fountain holds.
+/// The most bytes a message holds, by default: the `max_message_bytes` of
+/// [`UrLimits::DEFAULT`].
 ///
 /// The PSBT of a wallet's request is a few kilobytes; 256 KiB is the longest
 /// PSBT the decoder of the reference decodes (`DEFAULT_MAX_PAYLOAD_BYTES`).
@@ -57,7 +60,7 @@ pub const MAX_UR_FRAGMENTS: usize = 256;
 pub const MAX_UR_MESSAGE_BYTES: usize = 256 * 1024 + 5;
 
 /// The most frames of one fountain a decoder reads before the fountain is
-/// whole.
+/// whole, by default: the `max_frames` of [`UrLimits::DEFAULT`].
 ///
 /// The fountain of `ur` keeps the list of indexes of every frame it reads and
 /// a frame that mixes fragments until it is solved, and lets them go only when
@@ -67,6 +70,96 @@ pub const MAX_UR_MESSAGE_BYTES: usize = 256 * 1024 + 5;
 /// A frame read again is counted with the rest, as it costs the fountain what
 /// a new one does.
 pub const MAX_UR_FRAMES: usize = 4 * MAX_UR_FRAGMENTS;
+
+/// What a decoder holds a frame to, before anything is kept of it.
+///
+/// A decoder made with [`UrDecoder::new`] holds to [`UrLimits::DEFAULT`], the
+/// four constants `MAX_UR_*`; one made with [`UrDecoder::with_limits`] holds to
+/// what it is given. [`parse_ur_fragment`] reads on its own, and holds to the
+/// defaults.
+///
+/// # What a hostile stream can hold
+///
+/// The fountain of `ur` keeps something of every frame it reads until the
+/// decoder is reset. For a frame that mixes fragments: two lists of the
+/// indexes of the fragments it mixes, of at most `max_fragments` entries of
+/// four bytes each on a 32-bit target (eight on a 64-bit one), and the part
+/// itself, at most `max_frame_bytes / 2` bytes, Bytewords writing two
+/// characters for a byte. For each fragment it reads: the part again. The
+/// most a stream that never makes its message whole holds is about
+///
+/// ```text
+///   max_frames     x (8 x max_fragments + max_frame_bytes / 2 + 64)
+/// + max_fragments  x (max_frame_bytes / 2 + 40)
+/// + 2 x max_message_bytes
+/// ```
+///
+/// bytes on a 32-bit target: the frames read, the fragments solved, and, at
+/// the moment a fountain is whole, the message and the payload copied out of
+/// it. To that comes the frame itself, about three times over, while it is
+/// read. [`UrLimits::DEFAULT`] comes to about 5 MiB.
+///
+/// # A firmware with a 64 KiB heap
+///
+/// The PSBTs of #118 are frames of 323 to 446 bytes, a fountain of two
+/// fragments and a message of 269 bytes. They decode under limits that come
+/// to about 34 KiB:
+///
+/// ```
+/// # use gm65_scanner::{UrDecoder, UrLimits};
+/// let decoder = UrDecoder::with_limits(UrLimits {
+///     max_frame_bytes: 1024,
+///     max_fragments: 16,
+///     max_message_bytes: 4096,
+///     max_frames: 24,
+/// });
+/// # let _ = decoder;
+/// ```
+///
+/// What that costs:
+///
+/// - A frame longer than 1 KiB is refused. A QR code of version 40 holds
+///   2953 bytes, so a wallet that shows a PSBT in frames longer than that is
+///   not read.
+/// - A fountain of more than 16 fragments is refused, and a message longer
+///   than 4 KiB: a PSBT of at most 4 KiB, cut by the wallet into fragments of
+///   at least about 256 bytes, which is what a wallet cuts for a QR code of a
+///   few hundred bytes.
+/// - A fountain not made whole within 24 frames read stays not whole until
+///   the decoder is reset. A fountain needs about as many distinct frames as
+///   it has fragments, and a scanner reads a frame again while it is on the
+///   screen: in practice these limits are for a PSBT of a few fragments, as
+///   the two of #118.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UrLimits {
+    /// The most bytes a frame holds that the decoder reads: [`MAX_UR_FRAME_BYTES`] by default.
+    pub max_frame_bytes: usize,
+    /// The most fragments a sequence says it has, in a fountain and in a part
+    /// that names its place alike: [`MAX_UR_FRAGMENTS`] by default.
+    pub max_fragments: usize,
+    /// The most bytes a message of a fountain holds, and a payload in one
+    /// part: [`MAX_UR_MESSAGE_BYTES`] by default.
+    pub max_message_bytes: usize,
+    /// The most frames of one fountain the decoder reads before the fountain
+    /// is whole: [`MAX_UR_FRAMES`] by default.
+    pub max_frames: usize,
+}
+
+impl UrLimits {
+    /// The limits of a decoder made with [`UrDecoder::new`]: the four constants.
+    pub const DEFAULT: Self = Self {
+        max_frame_bytes: MAX_UR_FRAME_BYTES,
+        max_fragments: MAX_UR_FRAGMENTS,
+        max_message_bytes: MAX_UR_MESSAGE_BYTES,
+        max_frames: MAX_UR_FRAMES,
+    };
+}
+
+impl Default for UrLimits {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
 
 /// Classification of a scanned QR payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -164,17 +257,20 @@ impl fmt::Display for DecodedPayload {
 
 /// A parsed UR (Uniform Resources) fragment.
 ///
-/// Three forms of frame are read, with `ur:` in either case:
+/// Four forms of frame are read, with `ur:` in either case:
 ///
 /// - `ur:<type>/<index>-<total>/<hash>/<data>`: a part that names its place.
 /// - `ur:<type>/<seq>-<len>/<fragment>`: a part of a fountain, in Bytewords.
 ///   `index` is the number of the frame in the fountain and `total` the length
 ///   of its sequence; the fountain counts on past it, so `index` may be greater
 ///   than `total`. The frame carries no hash, and `data` is the Bytewords.
-/// - `ur:bytes/<code>`: a code in Legacy BC-UR in one frame, in Bech32: one
-///   fragment of one, no hash, and the code as `data`.
+/// - `ur:<type>/<fragment>`: one part of any type, in Bytewords: one fragment
+///   of one, no hash, and the Bytewords as `data`.
+/// - `ur:bytes/<code>`: a code in Legacy BC-UR in one frame, in Bech32, read
+///   as the one part it is: one fragment of one, no hash, and the code as
+///   `data`.
 ///
-/// A frame is held to [`MAX_UR_FRAME_BYTES`] and to [`MAX_UR_FRAGMENTS`].
+/// A frame is held to [`UrLimits::DEFAULT`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[must_use = "ignoring a parsed UR fragment is likely a bug"]
 pub struct ParsedUrFragment {
@@ -279,14 +375,13 @@ fn part_header(cbor: &[u8]) -> Option<(u32, u32, u32)> {
 }
 
 /// `seq-len` in the path of a fountain frame: two numbers, each from one. The
-/// length is held to [`MAX_UR_FRAGMENTS`] here, before anything is made for the
+/// length is held to the most fragments here, before anything is made for the
 /// frame.
-fn read_position(position: &str) -> Option<(u32, u32)> {
+fn read_position(position: &str, max_fragments: usize) -> Option<(u32, u32)> {
     let (sequence, length) = position.split_once('-')?;
     let sequence = sequence.parse::<u32>().ok()?;
     let length = length.parse::<u32>().ok()?;
-    (sequence != 0 && length != 0 && length as usize <= MAX_UR_FRAGMENTS)
-        .then_some((sequence, length))
+    (sequence != 0 && length != 0 && length as usize <= max_fragments).then_some((sequence, length))
 }
 
 /// A frame of a UR, read as far as its form lets it be read while it is read:
@@ -303,14 +398,18 @@ enum UrFrame<'a> {
         length: u32,
         fragment: &'a str,
     },
-    /// `ur:bytes/<code>`: the code, and the bytes behind its Bech32, a CBOR
-    /// byte string.
-    LegacyBytes { code: &'a str, cbor: Vec<u8> },
+    /// `ur:<type>/<fragment>`: one part, whose bytes are the message. The
+    /// fragment as the frame carries it, and the bytes behind it.
+    Single {
+        ur_type: String,
+        fragment: &'a str,
+        payload: Vec<u8>,
+    },
 }
 
-/// A frame held to [`MAX_UR_FRAME_BYTES`], as text.
-fn frame_text(data: &[u8]) -> Option<&str> {
-    if data.len() > MAX_UR_FRAME_BYTES {
+/// A frame held to the most bytes a frame holds, as text.
+fn frame_text<'a>(data: &'a [u8], limits: &UrLimits) -> Option<&'a str> {
+    if data.len() > limits.max_frame_bytes {
         return None;
     }
     core::str::from_utf8(data).ok()
@@ -321,7 +420,7 @@ impl<'a> UrFrame<'a> {
     /// whose letters are not of its form, whose checksum or CRC is not the
     /// data's, that says of itself what its data says otherwise, or that is
     /// beyond a limit.
-    fn parse(text: &'a str) -> Option<Self> {
+    fn parse(text: &'a str, limits: &UrLimits) -> Option<Self> {
         if !starts_with_ignore_ascii_case(text.as_bytes(), UR_PREFIX) {
             return None;
         }
@@ -329,15 +428,43 @@ impl<'a> UrFrame<'a> {
         let ur_type = path.next()?;
         let second = path.next()?;
         match (path.next(), path.next()) {
-            // `ur:bytes/<code>`
-            (None, _) if ur_type.eq_ignore_ascii_case("bytes") => Some(UrFrame::LegacyBytes {
-                code: second,
-                cbor: decode_legacy_code(second)?,
-            }),
+            // `ur:<type>/<fragment>`
+            (None, _) => Self::parse_single(text, ur_type, second, limits),
             // `ur:<type>/<seq>-<len>/<fragment>`
-            (Some(fragment), None) => Self::parse_fountain(text, ur_type, second, fragment),
-            _ => Self::parse_parts(text),
+            (Some(fragment), None) => Self::parse_fountain(text, ur_type, second, fragment, limits),
+            _ => Self::parse_parts(text, limits),
         }
+    }
+
+    /// `ur:<type>/<fragment>`: one part, whose bytes are the message. `ur`
+    /// reads it where the fragment is Bytewords, as the standard writes a UR
+    /// in one part of any type, and the message is the CBOR byte string they
+    /// say. Legacy BC-UR writes the type `bytes` in Bech32 instead, which `ur`
+    /// does not read: a fragment `ur` refuses is a code in it then, for `bytes`
+    /// and for no other type. The payload is held to the most bytes a message
+    /// holds.
+    fn parse_single(
+        text: &str,
+        ur_type: &str,
+        fragment: &'a str,
+        limits: &UrLimits,
+    ) -> Option<Self> {
+        let standard = ur::decode(text)
+            .ok()
+            .and_then(|(kind, cbor)| (kind == Kind::SinglePart).then_some(cbor))
+            .and_then(|cbor| cbor_bytes(&cbor).map(<[u8]>::to_vec));
+        let payload = match standard {
+            Some(payload) => payload,
+            None if ur_type.eq_ignore_ascii_case("bytes") => {
+                legacy_payload(&decode_legacy_code(fragment)?)?.to_vec()
+            }
+            None => return None,
+        };
+        (payload.len() <= limits.max_message_bytes).then_some(UrFrame::Single {
+            ur_type: ur_type.to_lowercase(),
+            fragment,
+            payload,
+        })
     }
 
     /// `ur:<type>/<seq>-<len>/<fragment>`: `ur` reads the frame whole, the
@@ -348,8 +475,9 @@ impl<'a> UrFrame<'a> {
         ur_type: &str,
         position: &str,
         fragment: &'a str,
+        limits: &UrLimits,
     ) -> Option<Self> {
-        let (sequence, length) = read_position(position)?;
+        let (sequence, length) = read_position(position, limits.max_fragments)?;
         let (kind, cbor) = ur::decode(text).ok()?;
         if kind != Kind::MultiPart {
             return None;
@@ -360,7 +488,7 @@ impl<'a> UrFrame<'a> {
         }
         // the fountain of `ur` follows what the part says: held to the limit of
         // a message before the fountain is given the frame
-        if part_length as usize > MAX_UR_MESSAGE_BYTES {
+        if part_length as usize > limits.max_message_bytes {
             return None;
         }
         Some(UrFrame::Fountain {
@@ -372,8 +500,9 @@ impl<'a> UrFrame<'a> {
     }
 
     /// `ur:<type>/<index>-<total>/<hash>/<data>`, with a data that may hold
-    /// slashes itself.
-    fn parse_parts(text: &str) -> Option<Self> {
+    /// slashes itself. The total is held to the most fragments, for the decoder
+    /// makes a place for each part it names.
+    fn parse_parts(text: &str, limits: &UrLimits) -> Option<Self> {
         let parts: Vec<&str> = text.split('/').collect();
         if parts.len() < 4 {
             return None;
@@ -389,7 +518,7 @@ impl<'a> UrFrame<'a> {
         let index = index_total[0].parse::<u32>().ok()?;
         let total = index_total[1].parse::<u32>().ok()?;
 
-        if index == 0 || total == 0 || index > total || total as usize > MAX_UR_FRAGMENTS {
+        if index == 0 || total == 0 || index > total || total as usize > limits.max_fragments {
             return None;
         }
         let hash = parts[2].to_string();
@@ -409,10 +538,11 @@ impl<'a> UrFrame<'a> {
 /// Parse a UR fragment from raw bytes.
 ///
 /// Returns `None` if the data is not a valid UR fragment string: not one of the
-/// three forms of [`ParsedUrFragment`], or one whose data does not check out.
+/// four forms of [`ParsedUrFragment`], or one whose data does not check out.
 /// Fragment index must be >= 1 (index 0 is rejected as invalid).
 pub fn parse_ur_fragment(data: &[u8]) -> Option<ParsedUrFragment> {
-    Some(match UrFrame::parse(frame_text(data)?)? {
+    let limits = UrLimits::DEFAULT;
+    Some(match UrFrame::parse(frame_text(data, &limits)?, &limits)? {
         UrFrame::Parts(fragment) => fragment,
         UrFrame::Fountain {
             ur_type,
@@ -426,12 +556,14 @@ pub fn parse_ur_fragment(data: &[u8]) -> Option<ParsedUrFragment> {
             hash: String::new(),
             data: fragment.as_bytes().to_vec(),
         },
-        UrFrame::LegacyBytes { code, .. } => ParsedUrFragment {
-            ur_type: "bytes".to_string(),
+        UrFrame::Single {
+            ur_type, fragment, ..
+        } => ParsedUrFragment {
+            ur_type,
             index: 1,
             total: 1,
             hash: String::new(),
-            data: code.as_bytes().to_vec(),
+            data: fragment.as_bytes().to_vec(),
         },
     })
 }
@@ -447,7 +579,7 @@ enum Sequence {
     },
     /// The fountain of one type.
     Fountain { decoder: ur::Decoder },
-    /// A code read whole, and its bytes.
+    /// A UR in one part, read whole, and its bytes.
     Whole(Vec<u8>),
 }
 
@@ -456,7 +588,7 @@ enum Sequence {
 /// Feed fragments in any order. When all fragments are received, returns
 /// the assembled payload bytes.
 ///
-/// Three forms are taken, and one decoder holds one sequence at a time: the
+/// Four forms are taken, and one decoder holds one sequence at a time: the
 /// first frame kept says which, and a frame of another form or of another
 /// sequence changes nothing.
 ///
@@ -467,13 +599,15 @@ enum Sequence {
 ///   read by `ur`: its Bytewords, the part they say, and the CRC-32 and the
 ///   zero padding of the message; a message that does not check out is
 ///   forgotten.
-/// - `ur:bytes/<code>`, Legacy BC-UR in one frame: the bytes behind its Bech32.
+/// - `ur:<type>/<fragment>`, one part of any type: the bytes its CBOR byte
+///   string holds. `ur:bytes/<code>`, Legacy BC-UR, is read the same way,
+///   from its Bech32 code.
 ///
-/// A code read whole answers its bytes again to every frame of it that follows.
+/// A UR in one part answers its bytes again to every repeat of it that follows.
 ///
-/// A frame is held to the limits before anything is kept of it: a fountain
-/// reads no more than [`MAX_UR_FRAMES`] frames before it is whole, and one
-/// that is not whole is let go of by [`UrDecoder::reset`].
+/// A frame is held to the limits of the decoder ([`UrLimits`]) before anything
+/// is kept of it: a fountain reads no more than `max_frames` frames before it
+/// is whole, and one that is not whole is let go of by [`UrDecoder::reset`].
 ///
 /// # Examples
 ///
@@ -488,14 +622,23 @@ pub struct UrDecoder {
     /// The frames the fountain held has read: the fountain of `ur` keeps
     /// something of each until the decoder is reset.
     frames: usize,
+    limits: UrLimits,
 }
 
 impl UrDecoder {
-    /// Create a new decoder with no fragments received.
+    /// Create a new decoder with no fragments received, holding a frame to
+    /// [`UrLimits::DEFAULT`].
     pub fn new() -> Self {
+        Self::with_limits(UrLimits::DEFAULT)
+    }
+
+    /// Create a new decoder with no fragments received, holding a frame to
+    /// `limits`: see [`UrLimits`] for what a small heap should choose.
+    pub fn with_limits(limits: UrLimits) -> Self {
         Self {
             sequence: None,
             frames: 0,
+            limits,
         }
     }
 
@@ -510,11 +653,11 @@ impl UrDecoder {
     /// Fragment index 0 is rejected. Duplicate fragments are ignored.
     /// Hash mismatches against the first fragment are rejected.
     pub fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
-        let text = frame_text(data)?;
-        match UrFrame::parse(text)? {
+        let text = frame_text(data, &self.limits)?;
+        match UrFrame::parse(text, &self.limits)? {
             UrFrame::Parts(fragment) => self.feed_parts(fragment),
             UrFrame::Fountain { .. } => self.feed_fountain(text),
-            UrFrame::LegacyBytes { cbor, .. } => self.feed_legacy_bytes(&cbor),
+            UrFrame::Single { payload, .. } => self.feed_whole(&payload),
         }
     }
 
@@ -570,13 +713,17 @@ impl UrDecoder {
         // frame is read on a fountain of its own first, so that a frame the
         // fountain refuses leaves the decoder as it was
         let mut fresh = ur::Decoder::default();
+        let whole = match &self.sequence {
+            Some(Sequence::Fountain { decoder }) => decoder.complete(),
+            _ => false,
+        };
+        // the fountain of `ur` keeps something of every frame it reads: no more
+        // than the most frames are read before the fountain is whole
+        if !whole && self.frames >= self.limits.max_frames {
+            return None;
+        }
         let (decoder, held) = match &mut self.sequence {
-            Some(Sequence::Fountain { decoder }) => {
-                if !decoder.complete() && self.frames >= MAX_UR_FRAMES {
-                    return None;
-                }
-                (decoder, true)
-            }
+            Some(Sequence::Fountain { decoder }) => (decoder, true),
             Some(_) => return None,
             None => (&mut fresh, false),
         };
@@ -602,16 +749,16 @@ impl UrDecoder {
         None
     }
 
-    /// A code in Legacy BC-UR in one frame: its bytes, the first time; the
-    /// same bytes again for the same code, nothing for any other frame.
-    fn feed_legacy_bytes(&mut self, cbor: &[u8]) -> Option<Vec<u8>> {
-        let payload = legacy_payload(cbor)?.to_vec();
+    /// A UR in one part, read whole by [`UrFrame::parse`]: its bytes, the
+    /// first time; the same bytes again for the same part, nothing for any
+    /// other frame.
+    fn feed_whole(&mut self, payload: &[u8]) -> Option<Vec<u8>> {
         match &mut self.sequence {
             None => {
-                self.sequence = Some(Sequence::Whole(payload.clone()));
-                Some(payload)
+                self.sequence = Some(Sequence::Whole(payload.to_vec()));
+                Some(payload.to_vec())
             }
-            Some(Sequence::Whole(held)) if *held == payload => Some(payload),
+            Some(Sequence::Whole(held)) if *held == payload => Some(held.clone()),
             _ => None,
         }
     }
@@ -619,7 +766,7 @@ impl UrDecoder {
     /// Return `(received, total)` fragment progress.
     ///
     /// Of a fountain: the fragments solved, and how many there are, which is
-    /// at most [`MAX_UR_FRAGMENTS`].
+    /// at most the `max_fragments` of the decoder's limits.
     #[must_use]
     pub fn progress(&self) -> (u32, u32) {
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
@@ -657,8 +804,8 @@ impl UrDecoder {
 }
 
 impl fmt::Debug for UrDecoder {
-    /// The form of the sequence held, how far it is, and whether it is whole:
-    /// a part is a payload in the making, and is not shown.
+    /// The limits, the form of the sequence held, how far it is, and whether
+    /// it is whole: a part is a payload in the making, and is not shown.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let form = match &self.sequence {
             None => "none",
@@ -667,6 +814,7 @@ impl fmt::Debug for UrDecoder {
             Some(Sequence::Whole(_)) => "whole",
         };
         f.debug_struct("UrDecoder")
+            .field("limits", &self.limits)
             .field("sequence", &form)
             .field("progress", &self.progress())
             .field("complete", &self.is_complete())
@@ -1433,6 +1581,343 @@ mod tests {
         assert_eq!(decoder.feed(ISSUE_118[1].as_bytes()), Some(psbt));
     }
 
+    /// The CBOR byte string a part carries its payload in.
+    fn cbor_of(bytes: &[u8]) -> Vec<u8> {
+        let mut encoder = minicbor::Encoder::new(Vec::new());
+        encoder
+            .bytes(bytes)
+            .expect("a Vec takes what is written to it");
+        encoder.into_writer()
+    }
+
+    /// A UR in one part, as `ur` writes it and a wallet shows it for a short
+    /// PSBT: the CBOR byte string of `bytes`, in Bytewords.
+    fn single_part(bytes: &[u8], ur_type: &str) -> String {
+        ur::encode(&cbor_of(bytes), &ur::Type::Custom(ur_type))
+    }
+
+    /// A UR in one part is taken whatever its type: `ur` reads its Bytewords,
+    /// the payload is the bytes of the CBOR byte string they say, and it is
+    /// one fragment of one. A code in Legacy BC-UR is the same part, read from
+    /// its Bech32 for the type `bytes`.
+    #[test]
+    fn test_a_ur_in_one_part_is_taken_whatever_its_type() {
+        let fountain = unhex(ISSUE_118_FOUNTAIN_PSBT);
+        let legacy = unhex(ISSUE_118_LEGACY_PSBT);
+        let unknown = b"a payload of a type the crate does not know".to_vec();
+        let taken = [
+            (
+                single_part(&fountain, "crypto-psbt"),
+                "crypto-psbt",
+                fountain.clone(),
+            ),
+            (
+                single_part(&fountain, "CRYPTO-PSBT"),
+                "crypto-psbt",
+                fountain.clone(),
+            ),
+            (single_part(&legacy, "bytes"), "bytes", legacy.clone()),
+            (
+                single_part(&legacy, "bytes").to_ascii_uppercase(),
+                "bytes",
+                legacy.clone(),
+            ),
+            (
+                single_part(&unknown, "a-type-the-crate-does-not-know"),
+                "a-type-the-crate-does-not-know",
+                unknown.clone(),
+            ),
+            (
+                single_part(&unknown, "CRYPTO-HDKEY"),
+                "crypto-hdkey",
+                unknown.clone(),
+            ),
+        ];
+        for (frame, ur_type, bytes) in taken {
+            assert_eq!(
+                classify_payload(frame.as_bytes()),
+                PayloadType::UrFragment,
+                "{frame}"
+            );
+            let decoded = decode_payload(frame.as_bytes());
+            assert_eq!(decoded.payload_type, PayloadType::UrFragment, "{frame}");
+            assert_eq!(decoded.raw, frame.as_bytes(), "{frame}");
+            let fragment =
+                parse_ur_fragment(frame.as_bytes()).unwrap_or_else(|| panic!("one part: {frame}"));
+            assert_eq!(fragment.ur_type, ur_type, "{frame}");
+            assert_eq!((fragment.index, fragment.total), (1, 1), "{frame}");
+            assert_eq!(fragment.hash, "", "{frame}");
+            // the Bytewords as the frame carries them
+            let (_, bytewords) = frame.rsplit_once('/').expect("a slash");
+            assert_eq!(fragment.data, bytewords.as_bytes(), "{frame}");
+            // the bytes, the first time; again on a repeat, in either case
+            let mut decoder = UrDecoder::new();
+            assert_eq!(
+                decoder.feed(frame.as_bytes()),
+                Some(bytes.clone()),
+                "{frame}"
+            );
+            assert!(decoder.is_complete());
+            assert_eq!(decoder.progress(), (1, 1));
+            for again in [frame.to_ascii_lowercase(), frame.to_ascii_uppercase()] {
+                assert_eq!(
+                    decoder.feed(again.as_bytes()),
+                    Some(bytes.clone()),
+                    "{again}"
+                );
+            }
+        }
+        // the PSBT of the code of the issue, said the way the standard writes one
+        // part: the same bytes, from a decoder that read the code
+        let mut decoder = UrDecoder::new();
+        assert_eq!(decoder.feed(ISSUE_118[10].as_bytes()), Some(legacy.clone()));
+        assert_eq!(
+            decoder.feed(single_part(&legacy, "bytes").as_bytes()),
+            Some(legacy.clone())
+        );
+        // another part in one frame changes nothing, and nor does a fountain
+        let mut decoder = UrDecoder::new();
+        assert_eq!(
+            decoder.feed(single_part(&legacy, "bytes").as_bytes()),
+            Some(legacy.clone())
+        );
+        assert_eq!(
+            decoder.feed(single_part(&fountain, "crypto-psbt").as_bytes()),
+            None
+        );
+        assert_eq!(decoder.feed(ISSUE_118[0].as_bytes()), None);
+        assert_eq!(decoder.progress(), (1, 1));
+
+        // refused: what is not the CBOR byte string the standard wraps a part in
+        let code = ISSUE_118[10].trim_start_matches("UR:BYTES/");
+        for refused in [
+            // the bytes bare, as `ur::encode` writes them with `Type::Bytes`
+            ur::encode(b"data", &ur::Type::Bytes),
+            // a CBOR map, as a `crypto-hdkey` is: not a byte string
+            ur::encode(&[0xA1, 0x01, 0x02], &ur::Type::Custom("crypto-hdkey")),
+            // a byte string, and a byte after it
+            ur::encode(&[0x41, 0x00, 0x00], &ur::Type::Bytes),
+            // a letter moved
+            last_letter_moved(&single_part(&fountain, "crypto-psbt")),
+            // cut short
+            format!("{}/", single_part(&fountain, "crypto-psbt")),
+            // the code of the legacy behind another type
+            format!("ur:crypto-psbt/{code}"),
+        ] {
+            assert!(parse_ur_fragment(refused.as_bytes()).is_none(), "{refused}");
+            let mut decoder = UrDecoder::new();
+            assert!(decoder.feed(refused.as_bytes()).is_none(), "{refused}");
+            assert!(!decoder.is_active(), "{refused}");
+            assert_eq!(decoder.progress(), (0, 0), "{refused}");
+        }
+    }
+
+    /// The limits can be set for one decoder. A decoder that reads no more
+    /// than `max_frames` frames of a fountain takes that many of the frames of
+    /// the issue and refuses the next by the count; the decoder of the
+    /// defaults takes all eleven.
+    #[test]
+    fn test_the_limits_can_be_set_for_one_decoder() {
+        // after the frames 2, 4 and 5 of the issue the fountain is not whole,
+        // and the frame 6 after them moves it
+        const TAKEN: [usize; 3] = [1, 2, 3];
+        const NEXT: usize = 4;
+        let psbt = unhex(ISSUE_118_FOUNTAIN_PSBT);
+
+        let mut limited = UrDecoder::with_limits(UrLimits {
+            max_frames: 3,
+            ..UrLimits::DEFAULT
+        });
+        for &at in &TAKEN {
+            assert_eq!(
+                limited.feed(ISSUE_118[at].as_bytes()),
+                None,
+                "{}",
+                ISSUE_118[at]
+            );
+            assert!(limited.is_active());
+            assert!(!limited.is_complete());
+        }
+        let progress = limited.progress();
+        assert_eq!(progress.1, 2);
+        assert_eq!(
+            limited.feed(ISSUE_118[NEXT].as_bytes()),
+            None,
+            "refused by the count"
+        );
+        assert_eq!(limited.progress(), progress);
+        assert!(!limited.is_complete());
+        // a reset lets the fountain go, and the frame is read then
+        limited.reset();
+        assert_eq!(limited.feed(ISSUE_118[NEXT].as_bytes()), None);
+        assert_eq!(limited.progress(), (0, 2));
+
+        // the same frames in a decoder of the defaults: the next one moves the fountain
+        let mut defaults = UrDecoder::new();
+        for &at in &TAKEN {
+            assert_eq!(defaults.feed(ISSUE_118[at].as_bytes()), None);
+        }
+        let before = defaults.progress();
+        let fourth = defaults.feed(ISSUE_118[NEXT].as_bytes());
+        assert!(
+            fourth.is_some() || defaults.progress() != before,
+            "the frame moves the fountain"
+        );
+
+        // the defaults take all eleven: classed, parsed, and the fountain whole
+        // from its second frame
+        let mut decoder = UrDecoder::new();
+        for (at, frame) in ISSUE_118.iter().enumerate() {
+            assert_eq!(classify_payload(frame.as_bytes()), PayloadType::UrFragment);
+            assert!(parse_ur_fragment(frame.as_bytes()).is_some(), "{frame}");
+            let bytes = decoder.feed(frame.as_bytes());
+            match at {
+                0 | 10 => assert_eq!(bytes, None, "{frame}"),
+                _ => assert_eq!(bytes, Some(psbt.clone()), "{frame}"),
+            }
+        }
+    }
+
+    /// The defaults are the constants, a decoder made with `new` holds to
+    /// them, and each limit does its part in a decoder given a smaller one.
+    #[test]
+    fn test_the_defaults_are_the_constants() {
+        assert_eq!(UrLimits::default(), UrLimits::DEFAULT);
+        assert_eq!(
+            UrLimits::DEFAULT,
+            UrLimits {
+                max_frame_bytes: MAX_UR_FRAME_BYTES,
+                max_fragments: MAX_UR_FRAGMENTS,
+                max_message_bytes: MAX_UR_MESSAGE_BYTES,
+                max_frames: MAX_UR_FRAMES,
+            }
+        );
+        assert_eq!(
+            UrLimits::DEFAULT,
+            UrLimits {
+                max_frame_bytes: 4096,
+                max_fragments: 256,
+                max_message_bytes: 256 * 1024 + 5,
+                max_frames: 1024,
+            }
+        );
+        assert_eq!(
+            format!("{:?}", UrDecoder::new()),
+            "UrDecoder { limits: UrLimits { max_frame_bytes: 4096, max_fragments: 256, \
+             max_message_bytes: 262149, max_frames: 1024 }, sequence: \"none\", progress: (0, 0), \
+             complete: false }"
+        );
+
+        // each frame of the issue names 269 bytes of message, in 323 bytes; the
+        // short frame is of the form that names its place
+        let frame = ISSUE_118[0].as_bytes();
+        let short = b"ur:bytes/1-1/hash/data";
+
+        // the frame
+        let mut decoder = UrDecoder::with_limits(UrLimits {
+            max_frame_bytes: 100,
+            ..UrLimits::DEFAULT
+        });
+        assert_eq!(decoder.feed(frame), None);
+        assert!(!decoder.is_active());
+        assert_eq!(decoder.feed(short), Some(b"data".to_vec()));
+
+        // the fragments, in a fountain and in a sequence of parts alike
+        let mut decoder = UrDecoder::with_limits(UrLimits {
+            max_fragments: 1,
+            ..UrLimits::DEFAULT
+        });
+        assert_eq!(decoder.feed(frame), None, "a fountain of two fragments");
+        assert_eq!(
+            decoder.feed(b"ur:bytes/1-2/hash/data"),
+            None,
+            "a sequence of two parts"
+        );
+        assert!(!decoder.is_active());
+        assert_eq!(decoder.feed(short), Some(b"data".to_vec()));
+
+        // the message, in a fountain and in one part alike
+        let mut decoder = UrDecoder::with_limits(UrLimits {
+            max_message_bytes: 100,
+            ..UrLimits::DEFAULT
+        });
+        assert_eq!(decoder.feed(frame), None, "a message of 269 bytes");
+        assert_eq!(
+            decoder.feed(single_part(&[7; 101], "bytes").as_bytes()),
+            None,
+            "a payload of 101 bytes in one part"
+        );
+        assert!(!decoder.is_active());
+        assert_eq!(
+            decoder.feed(single_part(&[7; 100], "bytes").as_bytes()),
+            Some(vec![7; 100])
+        );
+    }
+
+    /// The limits the doc of [`UrLimits`] gives a firmware with a 64 KiB heap
+    /// decode the PSBTs of the issue, in each of their forms, and cost what it
+    /// says they cost.
+    #[test]
+    fn test_the_limits_of_a_small_heap_still_decode_the_issue() {
+        let limits = UrLimits {
+            max_frame_bytes: 1024,
+            max_fragments: 16,
+            max_message_bytes: 4096,
+            max_frames: 24,
+        };
+        let fountain = unhex(ISSUE_118_FOUNTAIN_PSBT);
+        let legacy = unhex(ISSUE_118_LEGACY_PSBT);
+        let feed = |frame: &str| UrDecoder::with_limits(limits).feed(frame.as_bytes());
+
+        // the fountain of the issue, in the order of the issue...
+        let mut decoder = UrDecoder::with_limits(limits);
+        assert_eq!(decoder.feed(ISSUE_118[0].as_bytes()), None);
+        for frame in &ISSUE_118[1..10] {
+            assert_eq!(
+                decoder.feed(frame.as_bytes()),
+                Some(fountain.clone()),
+                "{frame}"
+            );
+        }
+        // ...and without its first two frames
+        let mut decoder = UrDecoder::with_limits(limits);
+        let mut joined = 0;
+        for frame in &ISSUE_118[2..10] {
+            if decoder.feed(frame.as_bytes()).is_some() {
+                joined += 1;
+            }
+        }
+        assert!(decoder.is_complete());
+        assert!(joined >= 1);
+
+        // the code in Legacy BC-UR, and both PSBTs in one part of the standard
+        assert_eq!(feed(ISSUE_118[10]), Some(legacy.clone()));
+        assert_eq!(feed(&single_part(&legacy, "bytes")), Some(legacy.clone()));
+        assert_eq!(
+            feed(&single_part(&fountain, "crypto-psbt")),
+            Some(fountain.clone())
+        );
+
+        // what it costs: read by the defaults, refused here
+        let long = format!("ur:bytes/1-1/hash/{}", "x".repeat(1024));
+        assert!(parse_ur_fragment(long.as_bytes()).is_some());
+        assert_eq!(feed(&long), None, "a frame longer than 1 KiB");
+
+        let mut encoder = ur::Encoder::new(&[0u8; 34], 2, "crypto-psbt").expect("a fountain");
+        assert_eq!(encoder.fragment_count(), 17);
+        let frame = encoder.next_part().expect("a frame");
+        assert_eq!(
+            parse_ur_fragment(frame.as_bytes()).map(|f| f.total),
+            Some(17)
+        );
+        assert_eq!(feed(&frame), None, "a fountain of 17 fragments");
+
+        let mut encoder = ur::Encoder::new(&[0u8; 4096], 256, "crypto-psbt").expect("a fountain");
+        let frame = encoder.next_part().expect("a frame");
+        assert!(parse_ur_fragment(frame.as_bytes()).is_some());
+        assert_eq!(feed(&frame), None, "a message longer than 4 KiB");
+    }
+
     /// A generator of numbers from a seed, for streams that are the same at
     /// every run.
     struct Rng(u64);
@@ -1456,8 +1941,8 @@ mod tests {
         }
     }
 
-    /// A frame of #118 changed at random: a byte changed, dropped or put in,
-    /// the case of its letters changed, or the numbers of its path changed.
+    /// A frame changed at random: a byte changed, dropped or put in, the case
+    /// of its letters changed, or the numbers of its path changed.
     fn mutated(frame: &str, rng: &mut Rng) -> String {
         let mut text = frame.to_string();
         match rng.below(5) {
@@ -1513,24 +1998,43 @@ mod tests {
         text
     }
 
-    /// Arbitrary strings, and the frames of #118 changed at random, from fixed
-    /// seeds, through the four entry points and a decoder that is never made
-    /// new: no panic, nothing whole from what is not a frame, and the limits
-    /// held, as `progress` and `is_complete` show them.
+    /// Arbitrary strings, the frames of #118 and of URs in one part changed at
+    /// random, parts that name a place, and URs in one part made or reduced to
+    /// letters, from fixed seeds, through the four entry points and a decoder
+    /// that is never made new: no panic, nothing whole from what is not a
+    /// frame, and the limits held, as `progress` and `is_complete` show them.
     #[test]
     fn test_random_streams_never_panic_and_hold_the_limits() {
         const FRAMES: [&str; 3] = ["ur:", "UR:BYTES/", "UR:CRYPTO-PSBT/"];
+        const TYPES: [&str; 5] = [
+            "bytes",
+            "crypto-psbt",
+            "CRYPTO-PSBT",
+            "crypto-hdkey",
+            "a-type-the-crate-does-not-know",
+        ];
         let fountain = unhex(ISSUE_118_FOUNTAIN_PSBT);
         let legacy = unhex(ISSUE_118_LEGACY_PSBT);
         let most = MAX_UR_FRAGMENTS as u32;
         for seed in [0x118, 7, 0xDEAD_BEEF, 0x1234_5678_9ABC_DEF0] {
             let mut rng = Rng(seed);
             let mut decoder = UrDecoder::new();
+            // the frames to change at random, and the URs in one part the
+            // stream makes or holds, with the bytes each says
+            let mut singles: Vec<(String, Vec<u8>)> = [
+                (single_part(&fountain, "crypto-psbt"), fountain.clone()),
+                (single_part(&legacy, "bytes"), legacy.clone()),
+            ]
+            .into_iter()
+            .collect();
+            let mut pool: Vec<String> = ISSUE_118.iter().map(|frame| frame.to_string()).collect();
+            pool.push(singles[0].0.to_ascii_uppercase());
+            pool.push(singles[1].0.clone());
             let mut whole = 0;
             let mut parsed_count = 0;
             let mut active = 0;
             for _ in 0..1500 {
-                let text = match rng.below(3) {
+                let text = match rng.below(4) {
                     0 => {
                         let len = rng.below(600);
                         let bytes: Vec<u8> = (0..len).map(|_| rng.byte()).collect();
@@ -1541,8 +2045,8 @@ mod tests {
                         };
                         String::from_utf8_lossy(&bytes).into_owned()
                     }
-                    1 => mutated(ISSUE_118[rng.below(11)], &mut rng),
-                    _ => {
+                    1 => mutated(&pool[rng.below(pool.len())], &mut rng),
+                    2 => {
                         let data = "data";
                         format!(
                             "{}bytes/{}-{}/hash/{data}",
@@ -1550,6 +2054,23 @@ mod tests {
                             rng.below(1000),
                             rng.below(1000)
                         )
+                    }
+                    _ => {
+                        let ur_type = TYPES[rng.below(TYPES.len())];
+                        if rng.below(2) == 0 {
+                            // a UR in one part that says what it says
+                            let len = rng.below(200);
+                            let bytes: Vec<u8> = (0..len).map(|_| rng.byte()).collect();
+                            let frame = single_part(&bytes, ur_type);
+                            singles.push((frame.clone(), bytes));
+                            frame
+                        } else {
+                            let len = rng.below(600);
+                            let letters: String = (0..len)
+                                .map(|_| char::from(b'a' + rng.below(26) as u8))
+                                .collect();
+                            format!("{}{ur_type}/{letters}", FRAMES[rng.below(3)])
+                        }
                     }
                 };
                 assert!(text.len() <= MAX_UR_FRAME_BYTES + 20);
@@ -1572,14 +2093,21 @@ mod tests {
                 let (solved, fragments) = decoder.progress();
                 assert!(solved <= fragments && fragments <= most, "{text}");
                 if let Some(bytes) = bytes {
-                    // whole only from a frame: to the bytes of a reference, or
-                    // to the data of the parts the stream fed
+                    // whole only from a frame: to the bytes of a reference, to
+                    // the data of the parts the stream fed, or to what a UR in
+                    // one part the stream made says
                     let parts = parsed
                         .as_ref()
                         .filter(|fragment| !fragment.hash.is_empty())
                         .is_some_and(|fragment| bytes == b"data".repeat(fragment.total as usize));
+                    let single = singles
+                        .iter()
+                        .any(|(frame, payload)| frame == &text && *payload == bytes);
                     assert!(parsed.is_some(), "{text}");
-                    assert!(bytes == fountain || bytes == legacy || parts, "{text}");
+                    assert!(
+                        bytes == fountain || bytes == legacy || parts || single,
+                        "{text}"
+                    );
                     assert!(decoder.is_complete());
                     whole += 1;
                 }
@@ -1591,8 +2119,9 @@ mod tests {
             // the stream reached the decoder: frames parsed and sequences held,
             // and made whole from frames only
             assert!(
-                parsed_count >= 50 && active >= 100 && whole >= 1,
-                "seed {seed:#x}: parsed {parsed_count}, active {active}, whole {whole}"
+                parsed_count >= 50 && active >= 100 && whole >= 1 && singles.len() >= 100,
+                "seed {seed:#x}: parsed {parsed_count}, active {active}, whole {whole},                  in one part {}",
+                singles.len()
             );
             assert!(whole < 1500, "not everything is whole");
         }
