@@ -89,15 +89,16 @@ pub const MAX_UR_FRAMES: usize = 4 * MAX_UR_FRAGMENTS;
 /// most a stream that never makes its message whole holds is about
 ///
 /// ```text
-///   max_frames     x (8 x max_fragments + max_frame_bytes / 2 + 64)
-/// + max_fragments  x (max_frame_bytes / 2 + 40)
+///   max_frames     x (8 x max_fragments + max_frame_bytes / 2 + 96)
+/// + max_fragments  x (max_frame_bytes / 2 + 48)
 /// + 2 x max_message_bytes
 /// ```
 ///
 /// bytes on a 32-bit target: the frames read, the fragments solved, and, at
 /// the moment a fountain is whole, the message and the payload copied out of
-/// it. To that comes the frame itself, about three times over, while it is
-/// read. [`UrLimits::DEFAULT`] comes to about 5 MiB.
+/// it, the lists and the parts counted with what their headers take. To that
+/// comes the frame itself, about three times over, while it is read.
+/// [`UrLimits::DEFAULT`] comes to about 5 MiB.
 ///
 /// # A firmware with a 64 KiB heap
 ///

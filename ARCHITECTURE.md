@@ -81,12 +81,12 @@ gm65-scanner/
 ├── src/
 │   ├── lib.rs              (107 lines)  — crate root, public exports
 │   ├── buffer.rs           (263 lines)  — ScanBuffer: EOL-terminated UART data accumulation
-│   ├── decoder.rs          (2129 lines) — payload classification (Cashu, UR, plaintext); the four forms of a
+│   ├── decoder.rs          (2130 lines) — payload classification (Cashu, UR, plaintext); the four forms of a
 │   │                                      UR frame (one part of any type, a fountain, a code in Legacy BC-UR,
 │   │                                      a part that names its place), the progress of a sequence, and the
 │   │                                      limits a frame is held to (`UrLimits`, per decoder). Bytewords, the
 │   │                                      fountain, CBOR and Bech32 are the `ur`, `minicbor` and `bech32`
-│   │                                      crates' (830 lines before the tests)
+│   │                                      crates' (831 lines before the tests)
 │   ├── display_util.rs     (310 lines)  — text wrapping/visibility math (testable, no hardware)
 │   ├── policy.rs           (88 lines)   — the blessed module configurations (scan policies)
 │   ├── protocol.rs         (645 lines)  — GM65 command frame encoding/decoding
