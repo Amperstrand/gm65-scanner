@@ -72,9 +72,10 @@ pub const MAX_UR_MESSAGE_BYTES: usize = 256 * 1024 + 5;
 /// whole, by default: the `max_frames` of [`UrLimits::DEFAULT`].
 ///
 /// The fountain of `ur` keeps the list of indexes of every frame it reads and
-/// a frame that mixes fragments until it is solved, and lets them go only when
-/// the decoder is reset: a stream of frames that never make the message whole
-/// would grow without end. A fountain is whole with a few frames more than it
+/// a frame that mixes fragments until it is solved, and keeps them until the
+/// fountain is whole or the decoder is reset: a stream of frames that never
+/// makes the message whole would grow without end. A fountain is whole with a
+/// few frames more than it
 /// has fragments; four for each of the most leaves room for every frame lost.
 /// A frame read again is counted with the rest, as it costs the fountain what
 /// a new one does.
@@ -107,8 +108,9 @@ pub const MAX_UR_FRAMES: usize = 4 * MAX_UR_FRAGMENTS;
 ///   `max_frame_bytes / 2` bytes, Bytewords writing two characters for a byte.
 ///   For each fragment it reads: the part again. The last line of the fountain
 ///   is the message and the payload copied out of it at the moment the
-///   fountain is whole; the lists and the parts are counted with what their
-///   headers take.
+///   fountain is whole, when the frames are let go of and the payload alone
+///   is held; the lists and the parts are counted with what their headers
+///   take.
 /// - A sequence that names its place keeps the data of the parts received,
 ///   which `max_message_bytes` holds, and for each part it names a place of
 ///   three words (a pointer, a length and a capacity: 12 bytes), with about
@@ -393,17 +395,18 @@ fn legacy_payload(cbor: &[u8]) -> Option<&[u8]> {
     cbor_bytes(cbor)
 }
 
-/// What the CBOR of a fountain frame says of itself: the first three of its
+/// What the CBOR of a fountain frame says of itself: the first four of its
 /// numbers, the place of the frame in the fountain, how many fragments the
-/// message is cut in, and how many bytes of message there are. The frame was
-/// read whole by `ur`, so they are there.
-fn part_header(cbor: &[u8]) -> Option<(u32, u32, u32)> {
+/// message is cut in, how many bytes of message there are, and the checksum of
+/// the message. The frame was read whole by `ur`, so they are there.
+fn part_header(cbor: &[u8]) -> Option<(u32, u32, u32, u32)> {
     let mut decoder = minicbor::Decoder::new(cbor);
     decoder.array().ok()?;
     let sequence = decoder.u32().ok()?;
     let count = decoder.u32().ok()?;
     let length = decoder.u32().ok()?;
-    Some((sequence, count, length))
+    let checksum = decoder.u32().ok()?;
+    Some((sequence, count, length, checksum))
 }
 
 /// `seq-len` in the path of a fountain frame: two numbers, each from one. The
@@ -416,18 +419,39 @@ fn read_position(position: &str, max_fragments: usize) -> Option<(u32, u32)> {
     (sequence != 0 && length != 0 && length as usize <= max_fragments).then_some((sequence, length))
 }
 
+/// What every frame of one fountain says of it alike: its type, the count of
+/// the fragments its message is cut in, the length of that message and its
+/// checksum. It is what `ur` holds a frame to while it reads the fountain,
+/// and what tells a frame of the fountain held from one of another once the
+/// fountain is whole and `ur` is given no frame more.
+struct FountainId {
+    ur_type: String,
+    fragments: u32,
+    message_length: u32,
+    checksum: u32,
+}
+
+impl FountainId {
+    /// Whether a frame is of the fountain.
+    fn is_of(&self, of_frame: &Self) -> bool {
+        self.ur_type == of_frame.ur_type
+            && self.fragments == of_frame.fragments
+            && self.message_length == of_frame.message_length
+            && self.checksum == of_frame.checksum
+    }
+}
+
 /// A frame of a UR, read as far as its form lets it be read while it is read:
 /// [`parse_ur_fragment`] shows it as a [`ParsedUrFragment`], and [`UrDecoder`]
 /// decodes from what was read of it.
 enum UrFrame<'a> {
     /// `ur:<type>/<index>-<total>/<hash>/<data>`
     Parts(ParsedUrFragment),
-    /// `ur:<type>/<seq>-<len>/<fragment>`: what its path says, and the
-    /// Bytewords as the frame carries them.
+    /// `ur:<type>/<seq>-<len>/<fragment>`: the fountain it is of, its place
+    /// in the fountain, and the Bytewords as the frame carries them.
     Fountain {
-        ur_type: String,
+        fountain: FountainId,
         sequence: u32,
-        length: u32,
         fragment: &'a str,
     },
     /// `ur:<type>/<fragment>`: one part, whose bytes are the message. The
@@ -514,7 +538,7 @@ impl<'a> UrFrame<'a> {
         if kind != Kind::MultiPart {
             return None;
         }
-        let (part_sequence, part_count, part_length) = part_header(&cbor)?;
+        let (part_sequence, part_count, part_length, checksum) = part_header(&cbor)?;
         if part_sequence != sequence || part_count != length {
             return None;
         }
@@ -524,9 +548,13 @@ impl<'a> UrFrame<'a> {
             return None;
         }
         Some(UrFrame::Fountain {
-            ur_type: ur_type.to_lowercase(),
+            fountain: FountainId {
+                ur_type: ur_type.to_lowercase(),
+                fragments: length,
+                message_length: part_length,
+                checksum,
+            },
             sequence,
-            length,
             fragment,
         })
     }
@@ -577,14 +605,13 @@ pub fn parse_ur_fragment(data: &[u8]) -> Option<ParsedUrFragment> {
     Some(match UrFrame::parse(frame_text(data, &limits)?, &limits)? {
         UrFrame::Parts(fragment) => fragment,
         UrFrame::Fountain {
-            ur_type,
+            fountain,
             sequence,
-            length,
             fragment,
         } => ParsedUrFragment {
-            ur_type,
+            ur_type: fountain.ur_type,
             index: sequence,
-            total: length,
+            total: fountain.fragments,
             hash: String::new(),
             data: fragment.as_bytes().to_vec(),
         },
@@ -612,9 +639,23 @@ enum Sequence {
         received_bytes: usize,
     },
     /// The fountain of one type.
-    Fountain { decoder: ur::Decoder },
+    Fountain(Fountain),
     /// A UR in one part, read whole, and its bytes.
     Whole(Vec<u8>),
+}
+
+/// The fountain a decoder holds.
+enum Fountain {
+    /// Not whole yet: the fountain of `ur`, which keeps something of every
+    /// frame it reads and takes a frame only of the fountain it started with.
+    Reading(ur::Decoder),
+    /// Whole, and its message a byte string: its bytes, answered again to a
+    /// frame of the fountain. The frames of `ur` are let go of.
+    Bytes { id: FountainId, payload: Vec<u8> },
+    /// Whole, with no message to give: not a byte string, or not the message
+    /// its checksum says. The decoder latches: nothing is answered until it is
+    /// reset, and the fountain is not assembled again.
+    Latched(FountainId),
 }
 
 /// Reassembles multi-part UR fragment sequences into a single payload.
@@ -629,10 +670,12 @@ enum Sequence {
 /// - `ur:<type>/<index>-<total>/<hash>/<data>`: the data of the parts, joined.
 /// - `ur:<type>/<seq>-<len>/<fragment>`, a fountain: the message of the
 ///   fountain, the bytes its CBOR byte string holds. Enough frames make the
-///   message whole, and a frame past that is not needed. Every frame is
-///   read by `ur`: its Bytewords, the part they say, and the CRC-32 and the
-///   zero padding of the message; a message that does not check out is
-///   forgotten.
+///   message whole; a frame of the fountain after that is answered with the
+///   same bytes and is given to `ur` no more. Every frame is read by `ur`:
+///   its Bytewords, the part they say, and the CRC-32 and the zero padding of
+///   the message; a frame that does not check out is refused. A fountain
+///   whose message is not a byte string, or is not the message its checksum
+///   says, latches the decoder: see [`UrDecoder::feed`].
 /// - `ur:<type>/<fragment>`, one part of any type: the bytes its CBOR byte
 ///   string holds. `ur:bytes/<code>`, Legacy BC-UR, is read the same way,
 ///   from its Bech32 code.
@@ -657,9 +700,13 @@ enum Sequence {
 pub struct UrDecoder {
     sequence: Option<Sequence>,
     /// The frames the fountain held has read: the fountain of `ur` keeps
-    /// something of each until the decoder is reset.
+    /// something of each until the fountain is whole or the decoder is reset.
     frames: usize,
     limits: UrLimits,
+    /// The frames given to the fountain of `ur`, for the tests: it keeps
+    /// something of every frame it reads.
+    #[cfg(test)]
+    ur_frames: core::cell::Cell<u32>,
 }
 
 impl UrDecoder {
@@ -676,6 +723,8 @@ impl UrDecoder {
             sequence: None,
             frames: 0,
             limits,
+            #[cfg(test)]
+            ur_frames: core::cell::Cell::new(0),
         }
     }
 
@@ -685,15 +734,33 @@ impl UrDecoder {
         self.frames = 0;
     }
 
-    /// Feed a UR fragment. Returns the assembled payload when complete.
+    /// Feed a frame of a UR. Returns the bytes of the message when a sequence
+    /// becomes whole and its message is a byte string's: the data of the parts
+    /// joined, or the bytes the CBOR byte string of a fountain or of one part
+    /// holds.
     ///
-    /// Fragment index 0 is rejected. Duplicate fragments are ignored.
-    /// Hash mismatches against the first fragment are rejected.
+    /// A part that names its place is refused if its index is 0, and taken
+    /// only if the hash and the total it names are those of the sequence held;
+    /// a part already held changes nothing. Any other frame answers `None`
+    /// and changes nothing.
+    ///
+    /// A fountain that is whole is given to `ur` no frame more. If its message
+    /// is a byte string, its bytes are answered, and answered again to every
+    /// later frame of that fountain until [`UrDecoder::reset`]. If its message
+    /// is not a byte string (a UR whose type has a structure of its own: a
+    /// `crypto-hdkey` map, for instance), it is not this crate's to give, and
+    /// the decoder latches instead of starting over: it keeps the fountain,
+    /// answers `None` for every frame until [`UrDecoder::reset`],
+    /// [`UrDecoder::is_complete`] stays `false`, and [`UrDecoder::progress`]
+    /// shows the fragments solved. A fountain that is whole but is not the
+    /// message its checksum says latches the decoder the same way. A host that
+    /// has nothing to show for a code that stays on screen resets the decoder
+    /// before it reads the next.
     pub fn feed(&mut self, data: &[u8]) -> Option<Vec<u8>> {
         let text = frame_text(data, &self.limits)?;
         match UrFrame::parse(text, &self.limits)? {
             UrFrame::Parts(fragment) => self.feed_parts(fragment),
-            UrFrame::Fountain { .. } => self.feed_fountain(text),
+            UrFrame::Fountain { fountain, .. } => self.feed_fountain(fountain, text),
             UrFrame::Single { payload, .. } => self.feed_whole(&payload),
         }
     }
@@ -704,14 +771,19 @@ impl UrDecoder {
         if fragment.index == 0 {
             return None;
         }
-        // the bytes the sequence holds, if the part is of one
+        // the bytes the sequence holds, if the part is of one: a part of
+        // another total is of another sequence, whatever its hash
         let (held, of_a_sequence) = match &self.sequence {
             None => (0, true),
             Some(Sequence::Parts {
+                total,
                 hash,
                 received_bytes,
                 ..
-            }) => (*received_bytes, *hash == fragment.hash),
+            }) => (
+                *received_bytes,
+                *total == fragment.total && *hash == fragment.hash,
+            ),
             Some(_) => (0, false),
         };
         if !of_a_sequence {
@@ -763,44 +835,68 @@ impl UrDecoder {
     }
 
     /// A frame of a fountain, read whole by [`UrFrame::parse`]: given to the
-    /// fountain of `ur`, which holds one fountain of one type and takes a frame
-    /// only of it. The message is answered once the fountain is whole.
-    fn feed_fountain(&mut self, text: &str) -> Option<Vec<u8>> {
-        // one decoder holds one fountain, and the first frame kept makes it: the
-        // frame is read on a fountain of its own first, so that a frame the
-        // fountain refuses leaves the decoder as it was
-        let mut fresh = ur::Decoder::default();
-        let whole = match &self.sequence {
-            Some(Sequence::Fountain { decoder }) => decoder.complete(),
-            _ => false,
-        };
+    /// fountain of `ur` until the fountain is whole, which takes a frame only
+    /// of the fountain it started with. Once the fountain is whole, `ur` is
+    /// given no frame more: the message was read when it became whole, and a
+    /// frame of that fountain is answered from the bytes held, or with nothing
+    /// if the decoder latched.
+    fn feed_fountain(&mut self, of_frame: FountainId, text: &str) -> Option<Vec<u8>> {
+        // one decoder holds one sequence, and the first frame kept makes it
+        match &self.sequence {
+            None => {}
+            // whole, and its message a byte string: the bytes again, to a frame
+            // of the fountain held; a frame of another fountain changes nothing
+            Some(Sequence::Fountain(Fountain::Bytes { id, payload })) => {
+                return id.is_of(&of_frame).then(|| payload.clone());
+            }
+            // whole, and its message not a byte string: latched
+            Some(Sequence::Fountain(Fountain::Latched(_))) => return None,
+            Some(Sequence::Fountain(Fountain::Reading(_))) => {}
+            Some(_) => return None,
+        }
         // the fountain of `ur` keeps something of every frame it reads: no more
         // than the most frames are read before the fountain is whole
-        if !whole && self.frames >= self.limits.max_frames {
+        if self.frames >= self.limits.max_frames {
             return None;
         }
+        // the frame is read on a fountain of its own first, so that a frame the
+        // fountain refuses leaves the decoder as it was
+        let mut fresh = ur::Decoder::default();
         let (decoder, held) = match &mut self.sequence {
-            Some(Sequence::Fountain { decoder }) => (decoder, true),
-            Some(_) => return None,
+            Some(Sequence::Fountain(Fountain::Reading(decoder))) => (decoder, true),
             None => (&mut fresh, false),
+            _ => return None,
         };
+        #[cfg(test)]
+        {
+            self.ur_frames.set(self.ur_frames.get() + 1);
+        }
         decoder.receive(text).ok()?;
         if decoder.complete() {
-            let message = decoder
+            // whole: the message is read once, as a byte string or as none of
+            // it: not a byte string, or not the message its checksum says
+            let payload = decoder
                 .message()
                 .ok()
                 .flatten()
                 .and_then(|cbor| cbor_bytes(&cbor).map(<[u8]>::to_vec));
-            if message.is_none() {
-                // the parts are all there and make no message: forgotten
-                self.reset();
-            }
-            return message;
+            let Some(payload) = payload else {
+                // no message to give: the decoder latches
+                self.sequence = Some(Sequence::Fountain(Fountain::Latched(of_frame)));
+                return None;
+            };
+            // the bytes are kept, and answered
+            let answered = payload.clone();
+            self.sequence = Some(Sequence::Fountain(Fountain::Bytes {
+                id: of_frame,
+                payload,
+            }));
+            return Some(answered);
         }
         if held {
             self.frames += 1;
         } else {
-            self.sequence = Some(Sequence::Fountain { decoder: fresh });
+            self.sequence = Some(Sequence::Fountain(Fountain::Reading(fresh)));
             self.frames = 1;
         }
         None
@@ -823,7 +919,8 @@ impl UrDecoder {
     /// Return `(received, total)` fragment progress.
     ///
     /// Of a fountain: the fragments solved, and how many there are, which is
-    /// at most the `max_fragments` of the decoder's limits.
+    /// at most the `max_fragments` of the decoder's limits. Of a fountain that
+    /// is whole, latched or not, every fragment is solved.
     #[must_use]
     pub fn progress(&self) -> (u32, u32) {
         let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
@@ -832,10 +929,13 @@ impl UrDecoder {
             Some(Sequence::Parts {
                 received, total, ..
             }) => (*received, *total),
-            Some(Sequence::Fountain { decoder }) => (
+            Some(Sequence::Fountain(Fountain::Reading(decoder))) => (
                 decoder.resolved_fragment_count().map_or(0, count),
                 count(decoder.fragment_count()),
             ),
+            Some(Sequence::Fountain(Fountain::Bytes { id, .. } | Fountain::Latched(id))) => {
+                (id.fragments, id.fragments)
+            }
             Some(Sequence::Whole(_)) => (1, 1),
         }
     }
@@ -847,6 +947,9 @@ impl UrDecoder {
     }
 
     /// Return `true` if all fragments have been received and assembled.
+    ///
+    /// A fountain that is whole but whose message is not a byte string is not
+    /// complete: the decoder is latched, see [`UrDecoder::feed`].
     #[must_use]
     pub fn is_complete(&self) -> bool {
         match &self.sequence {
@@ -854,7 +957,9 @@ impl UrDecoder {
             Some(Sequence::Parts {
                 received, total, ..
             }) => received == total,
-            Some(Sequence::Fountain { decoder }) => decoder.complete(),
+            Some(Sequence::Fountain(Fountain::Reading(decoder))) => decoder.complete(),
+            Some(Sequence::Fountain(Fountain::Bytes { .. })) => true,
+            Some(Sequence::Fountain(Fountain::Latched(_))) => false,
             Some(Sequence::Whole(_)) => true,
         }
     }
@@ -867,7 +972,11 @@ impl fmt::Debug for UrDecoder {
         let form = match &self.sequence {
             None => "none",
             Some(Sequence::Parts { .. }) => "parts",
-            Some(Sequence::Fountain { .. }) => "fountain",
+            Some(Sequence::Fountain(Fountain::Reading(_))) => "fountain",
+            Some(Sequence::Fountain(Fountain::Bytes { .. })) => "fountain, whole",
+            Some(Sequence::Fountain(Fountain::Latched(_))) => {
+                "fountain, latched: its message is not a byte string"
+            }
             Some(Sequence::Whole(_)) => "whole",
         };
         f.debug_struct("UrDecoder")
@@ -1077,13 +1186,104 @@ mod tests {
         assert!(!decoder.is_active());
     }
 
+    /// The frames `ur` writes for a fountain of `message`, with the checksum
+    /// of the message changed in every part: a fountain that is whole and is
+    /// not the message it says.
+    fn frames_of_a_forged_fountain(
+        message: &[u8],
+        fragment_length: usize,
+        ur_type: &str,
+    ) -> Vec<String> {
+        fn forged(
+            out: &mut Vec<u8>,
+            cbor: &[u8],
+        ) -> Result<(), minicbor::encode::Error<core::convert::Infallible>> {
+            let mut read = minicbor::Decoder::new(cbor);
+            read.array().expect("an array");
+            let mut numbers = [0; 4];
+            for number in &mut numbers {
+                *number = read.u32().expect("a number");
+            }
+            // the place of the frame, the count of fragments, the length of the
+            // message, and its checksum
+            numbers[3] ^= 1;
+            let data = read.bytes().expect("the data");
+            let mut write = minicbor::Encoder::new(out);
+            write.array(5)?;
+            for number in numbers {
+                write.u32(number)?;
+            }
+            write.bytes(data)?;
+            Ok(())
+        }
+        let mut encoder = ur::Encoder::new(message, fragment_length, ur_type).expect("a fountain");
+        (0..8)
+            .map(|_| {
+                let frame = encoder.next_part().expect("a frame");
+                let (head, _) = frame.rsplit_once('/').expect("a frame of a fountain");
+                let (_, cbor) = ur::decode(&frame).expect("a part");
+                let mut part = Vec::new();
+                forged(&mut part, &cbor).expect("a Vec takes what is written to it");
+                format!(
+                    "{head}/{}",
+                    ur::bytewords::encode(&part, ur::bytewords::Style::Minimal)
+                )
+            })
+            .collect()
+    }
+
+    /// A fountain that is whole but is not the message its checksum says
+    /// latches the decoder the same way: nothing is answered, and it is not
+    /// assembled again.
     #[test]
-    fn test_ur_decoder_mismatched_total_ignored() {
+    fn test_a_fountain_that_is_not_the_message_its_checksum_says_latches_too() {
+        let frames = frames_of_a_forged_fountain(&[7; 13], 4, "crypto-psbt");
         let mut decoder = UrDecoder::new();
-        decoder.feed(b"ur:bytes/1-3/hash1/part-a");
-        let result = decoder.feed(b"ur:bytes/2-5/hash1/part-b");
-        assert!(result.is_none());
-        assert_eq!(decoder.progress(), (2, 3));
+        for frame in &frames[..3] {
+            assert_eq!(decoder.feed(frame.as_bytes()), None, "{frame}");
+        }
+        assert_eq!(decoder.progress(), (3, 4));
+        assert_eq!(decoder.feed(frames[3].as_bytes()), None);
+        assert_eq!(decoder.progress(), (4, 4), "the fragments solved");
+        assert!(!decoder.is_complete());
+        assert!(format!("{decoder:?}").contains("latched"));
+        let given = decoder.ur_frames.get();
+        assert_eq!(given, 4);
+
+        // the frames again, and the rest: nothing is answered, and `ur` is
+        // given none of them
+        for frame in &frames {
+            assert_eq!(decoder.feed(frame.as_bytes()), None, "{frame}");
+        }
+        assert_eq!(decoder.ur_frames.get(), given);
+        assert_eq!(decoder.progress(), (4, 4));
+        assert!(!decoder.is_complete());
+    }
+
+    /// A part whose hash is the sequence's but whose total is another is
+    /// refused, and the sequence is left as it was. Before, only the size of
+    /// the sequence stood between such a part and a place in it.
+    #[test]
+    fn test_ur_decoder_mismatched_total_refused() {
+        let mut decoder = UrDecoder::new();
+        assert_eq!(decoder.feed(b"ur:bytes/1-4/hash/aaaa"), None);
+        assert_eq!(decoder.feed(b"ur:bytes/2-4/hash/bbbb"), None);
+        let held = format!("{decoder:?}");
+
+        // the same hash: a total of two would have this part past the sequence,
+        // and a total of eight would have it take a place in it
+        assert_eq!(decoder.feed(b"ur:bytes/3-2/hash/xxxxxxxx"), None);
+        assert_eq!(decoder.feed(b"ur:bytes/3-8/hash/xxxxxxxx"), None);
+        assert_eq!(format!("{decoder:?}"), held);
+        assert_eq!(decoder.progress(), (2, 4));
+
+        // the sequence is as it was: its two last parts make it whole, without
+        // the strangers
+        assert_eq!(decoder.feed(b"ur:bytes/3-4/hash/cccc"), None);
+        assert_eq!(
+            decoder.feed(b"ur:bytes/4-4/hash/dddd"),
+            Some(b"aaaabbbbccccdddd".to_vec())
+        );
     }
 
     #[test]
@@ -2147,6 +2347,156 @@ mod tests {
             core::mem::size_of::<Option<Vec<u8>>>(),
             3 * core::mem::size_of::<usize>()
         );
+    }
+
+    /// The CBOR a UR of a type with a structure of its own holds: a map, as a
+    /// `crypto-hdkey` is. Not a byte string.
+    fn hdkey_message() -> Vec<u8> {
+        fn cbor(
+            out: &mut Vec<u8>,
+        ) -> Result<(), minicbor::encode::Error<core::convert::Infallible>> {
+            let mut encoder = minicbor::Encoder::new(out);
+            encoder.map(2)?.u8(2)?.bytes(&[7; 16])?.u8(1)?.bool(true)?;
+            Ok(())
+        }
+        let mut message = Vec::new();
+        cbor(&mut message).expect("a Vec takes what is written to it");
+        message
+    }
+
+    /// A fountain that becomes whole and whose message is not a byte string
+    /// latches the decoder: the message is not this crate's to give, so nothing
+    /// is answered and it is not complete; and the fountain is not let go of,
+    /// so the same code on screen is not assembled again and again. The frames
+    /// past the one that makes the fountain whole, and the same frames fed a
+    /// second time, are given to `ur` none of them.
+    ///
+    /// What the public API shows is that nothing is answered, that `progress()`
+    /// and `Debug` are the same before and after the second pass, and that the
+    /// decoder is not complete. Whether a frame was handed to `ur` at all is
+    /// not visible there, as `ur` changes nothing on a whole fountain: that is
+    /// what `ur_frames` counts, in the tests only.
+    #[test]
+    fn test_a_whole_fountain_whose_message_is_not_a_byte_string_latches_the_decoder() {
+        let mut encoder =
+            ur::Encoder::new(&hdkey_message(), 5, "crypto-hdkey").expect("a fountain");
+        assert_eq!(encoder.fragment_count(), 5);
+        let frames: Vec<String> = (0..10)
+            .map(|_| encoder.next_part().expect("a frame"))
+            .collect();
+
+        // the first pass: whole at the fifth frame, and nothing is answered
+        let mut decoder = UrDecoder::new();
+        let mut answered = 0;
+        for frame in &frames {
+            answered += decoder.feed(frame.as_bytes()).is_some() as usize;
+        }
+        assert_eq!(answered, 0);
+        assert_eq!(
+            decoder.ur_frames.get(),
+            5,
+            "the frames after the fifth are given to `ur` none of them"
+        );
+        assert_eq!(decoder.progress(), (5, 5), "the fragments solved");
+        assert!(decoder.is_active());
+        assert!(!decoder.is_complete());
+        let latched = format!("{decoder:?}");
+        assert!(
+            latched.ends_with(
+                "sequence: \"fountain, latched: its message is not a byte string\", \
+                 progress: (5, 5), complete: false }"
+            ),
+            "{latched}"
+        );
+
+        // the second pass: nothing is answered, `ur` is given no frame, and the
+        // state is as it was
+        for frame in &frames {
+            assert_eq!(decoder.feed(frame.as_bytes()), None, "{frame}");
+        }
+        assert_eq!(
+            decoder.ur_frames.get(),
+            5,
+            "the second pass gives `ur` no frame"
+        );
+        assert_eq!(format!("{decoder:?}"), latched);
+        assert_eq!(decoder.progress(), (5, 5));
+        assert!(!decoder.is_complete());
+        // nor does a frame of another form change anything
+        assert_eq!(
+            decoder.feed(single_part(b"a PSBT in one part", "crypto-psbt").as_bytes()),
+            None
+        );
+        assert_eq!(format!("{decoder:?}"), latched);
+
+        // until the decoder is reset: then it reads again
+        decoder.reset();
+        assert_eq!(decoder.progress(), (0, 0));
+        assert!(!decoder.is_active());
+        let four = fountain_frames(&[7; 13], 4);
+        for frame in &four[..3] {
+            assert_eq!(decoder.feed(frame.as_bytes()), None, "{frame}");
+        }
+        assert_eq!(decoder.feed(four[3].as_bytes()), Some(vec![7; 13]));
+        assert!(decoder.is_complete());
+    }
+
+    /// A fountain that is whole is given to `ur` no frame more: a frame of it
+    /// is answered with the bytes held, again and again, and a frame of another
+    /// fountain changes nothing, be it of the same type, in as many fragments,
+    /// and of as many bytes of message. The decoder reads again after a reset.
+    #[test]
+    fn test_a_whole_fountain_is_given_to_ur_no_frame_more() {
+        let psbt = unhex(ISSUE_118_FOUNTAIN_PSBT);
+        let mut decoder = UrDecoder::new();
+        assert_eq!(decoder.feed(ISSUE_118[0].as_bytes()), None);
+        assert_eq!(decoder.feed(ISSUE_118[1].as_bytes()), Some(psbt.clone()));
+        assert_eq!(decoder.ur_frames.get(), 2);
+
+        // the frames of the fountain again: the bytes again, and no frame to `ur`
+        for frame in &ISSUE_118[..10] {
+            assert_eq!(
+                decoder.feed(frame.as_bytes()),
+                Some(psbt.clone()),
+                "{frame}"
+            );
+        }
+        assert_eq!(
+            decoder.ur_frames.get(),
+            2,
+            "a whole fountain is given to `ur` no frame more"
+        );
+        assert_eq!(decoder.progress(), (2, 2));
+        assert!(decoder.is_complete());
+        let whole = format!("{decoder:?}");
+
+        // another fountain: of the same type, in two fragments, of 269 bytes of
+        // message, as the one held, and another of another type
+        let mut twin =
+            ur::Encoder::new(&cbor_of(&[9; 266]), 135, "crypto-psbt").expect("a fountain");
+        assert_eq!(twin.fragment_count(), 2);
+        let twin = twin.next_part().expect("a frame");
+        assert!(parse_ur_fragment(twin.as_bytes()).is_some());
+        assert_eq!(
+            decoder.feed(twin.as_bytes()),
+            None,
+            "another fountain of the same type"
+        );
+        let mut other = ur::Encoder::new(&[0; 60], 20, "crypto-hdkey").expect("a fountain");
+        let other = other.next_part().expect("a frame");
+        assert!(parse_ur_fragment(other.as_bytes()).is_some());
+        assert_eq!(decoder.feed(other.as_bytes()), None, "another type");
+        assert_eq!(decoder.ur_frames.get(), 2);
+        assert_eq!(format!("{decoder:?}"), whole);
+
+        // the fountain held still answers after them
+        assert_eq!(decoder.feed(ISSUE_118[5].as_bytes()), Some(psbt.clone()));
+
+        // and the decoder reads again after a reset
+        decoder.reset();
+        assert_eq!(decoder.feed(ISSUE_118[0].as_bytes()), None);
+        assert_eq!(decoder.ur_frames.get(), 3);
+        assert_eq!(decoder.progress(), (1, 2));
     }
 
     /// A generator of numbers from a seed, for streams that are the same at

@@ -37,6 +37,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the data of the parts received to `max_message_bytes`: a part that would take the
   sequence past it is refused, and the sequence is left as it was. Before, that data was held
   to no limit but the frame and the count.
+- A fountain that becomes whole but whose message is not a byte string (a UR whose type has a
+  structure of its own: a `crypto-hdkey` map, for instance) no longer makes the decoder start
+  over silently. The decoder latches: it keeps the fountain, answers nothing for any frame
+  until `reset()`, and `is_complete()` stays `false`. Before, it let the fountain go as soon as
+  it was whole, and the same code on screen was assembled again and again, `progress()`
+  running from nothing to whole and back. A fountain that is whole but is not the message its
+  checksum says latches the same way.
+- A part whose hash is the sequence's but whose `total` is another is refused, and the
+  sequence is left as it was. Before, only the size of the sequence stood between it and a
+  place in it.
+- A fountain that is whole is given to `ur` no frame more, whether it answered its bytes or
+  latched: the frames are let go of and the payload alone is held, a frame of the same
+  fountain is answered from the bytes held, and one of another fountain changes nothing.
+  Before, the frames stayed until `reset()` and every later frame of the code was read by `ur`
+  again.
 
 ### Changed
 
