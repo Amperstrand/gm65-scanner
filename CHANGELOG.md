@@ -63,6 +63,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`docs/GM65-PROTOCOL-FINDINGS.md`, "Response Format"), so by that document a module
   that answers as it says is not affected. The find-baud echo has its own parser and is
   unchanged. `RESPONSE_SUFFIX` is the constant.
+- The manifests name no dependency the code does not use: `bitflags` and `maybe-async` are gone from the
+  crate's dependencies (neither was used; the unification through `maybe-async` is still a plan, ARCHITECTURE.md),
+  `bitflags`, `critical-section` and `embassy-usb-synopsys-otg` from the workspace table, and the
+  `[patch.crates-io]` for `nt35510` that never applied (the example takes it from Git). Cargo's manifest lints
+  are silent for the crate now; the crate's `repository` is the workspace's. The lock loses `maybe-async` and
+  the patched `nt35510` it listed without using.
 - The UR frames are read by the ecosystem's crates, not by a codec of this crate's own: `ur`
   0.5 (Bytewords, the fountain and the CBOR of the parts), `minicbor` 2 (the byte strings) and
   `bech32` 0.12 (the checksum a code in Legacy BC-UR closes on), all three `no_std`. The
