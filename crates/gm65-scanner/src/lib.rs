@@ -74,7 +74,7 @@ pub mod sim;
 pub use buffer::ScanBuffer;
 pub use decoder::{
     classify_payload, decode_payload, parse_ur_fragment, DecodedPayload, ParsedUrFragment,
-    PayloadType, UrDecoder,
+    PayloadType, UrDecoder, UrLimits,
 };
 #[cfg(feature = "async")]
 pub use driver::init_scanner_multi_baud;

@@ -18,6 +18,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   code is let go of up to its end of line and the reader comes back `Ready`. Before, every
   byte after it was refused until the scanner was made anew, and a host that reads in a
   continuous policy never saw a code again.
+- The decoder takes the UR frames a Specter-DIY shows for a PSBT (#118): `UR:` in capitals,
+  a fountain (`UR:CRYPTO-PSBT/<seq>-<len>/<fragment>`: Bytewords, a CBOR part, the fountain of
+  the legacy behind its generator, and the CRC-32 of the message) and a code in Legacy BC-UR in
+  one frame (`UR:BYTES/<code>`, Bech32), and decodes them to the bytes the references decode
+  them to. The eleven frames of the issue are tests: the ten frames of the fountain give one
+  PSBT, from any frame enough, and the code another. Before, all eleven were classed
+  `PlainText`. A frame that names its place by `<index>-<total>/<hash>/<data>` is read as before.
+- The decoder takes a UR in one part of any type (#118), `ur:crypto-psbt/<fragment>` as `ur`
+  writes it and a wallet shows it for a short PSBT: classed a UR, one fragment of one, and its
+  bytes from `UrDecoder::feed`, again on a repeat of the frame. Before, it was classed a UR and
+  parsed as nothing. A part whose CBOR is not a byte string is refused.
 
 ### Changed
 
@@ -29,6 +40,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`docs/GM65-PROTOCOL-FINDINGS.md`, "Response Format"), so by that document a module
   that answers as it says is not affected. The find-baud echo has its own parser and is
   unchanged. `RESPONSE_SUFFIX` is the constant.
+- The UR frames are read by the ecosystem's crates, not by a codec of this crate's own: `ur`
+  0.5 (Bytewords, the fountain and the CBOR of the parts), `minicbor` 2 (the byte strings) and
+  `bech32` 0.12 (the checksum a code in Legacy BC-UR closes on), all three `no_std`. The
+  `bytewords.rs`, `fountain.rs` and `sha256.rs` of #118 are gone; `decoder.rs` is the reading of
+  a frame's form and header, the progress of a sequence, and the limits a frame is held to.
+  What is taken and what is refused is as it was: the eleven frames of the issue decode to the
+  same two PSBTs.
+- A frame is held to limits before anything is kept of it: at most 4096 bytes a frame
+  (`MAX_UR_FRAME_BYTES`), 256 fragments a sequence (`MAX_UR_FRAGMENTS`, in a part that names
+  its place and in a fountain alike), 256 KiB a message (`MAX_UR_MESSAGE_BYTES`), and 1024
+  frames of a fountain that is not whole (`MAX_UR_FRAMES`; one that is whole answers its bytes
+  to every frame). These are the defaults of every decoder (`UrLimits::DEFAULT`). Before, a
+  part that said `1-4294967295` made the decoder ask for a place for each of its parts at once.
 - Resolved and un-ignored all three virtual-module scenario findings in
   `tests/sim_scenarios/` (#121):
   - `try_read_scan_strips_stale_response_bytes_too` now passes against the fixed blocking
@@ -46,6 +70,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `UrLimits { max_frame_bytes, max_fragments, max_message_bytes, max_frames }` and
+  `UrDecoder::with_limits(limits)`: the limits of a decoder set per instance. `UrDecoder::new()`
+  holds to `UrLimits::DEFAULT`, the four `MAX_UR_*` constants (about 5 MiB at the worst for a
+  hostile stream). The doc of `UrLimits` gives the worst case as a formula of the four numbers
+  and limits for a firmware with a 64 KiB heap that decode the PSBTs of #118 (about 34 KiB).
 - `ScannerCore::overflows`, `ScannerCore::is_discarding`, `Gm65Scanner::overflows` and
   `Gm65ScannerAsync::overflows`: how many codes longer than the buffer were let go of, and
   whether one is being let go of (#119)
