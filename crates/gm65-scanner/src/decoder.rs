@@ -975,7 +975,7 @@ impl fmt::Debug for UrDecoder {
             Some(Sequence::Fountain(Fountain::Reading(_))) => "fountain",
             Some(Sequence::Fountain(Fountain::Bytes { .. })) => "fountain, whole",
             Some(Sequence::Fountain(Fountain::Latched(_))) => {
-                "fountain, latched: its message is not a byte string"
+                "fountain, latched: whole, with no message to give"
             }
             Some(Sequence::Whole(_)) => "whole",
         };
@@ -2403,7 +2403,7 @@ mod tests {
         let latched = format!("{decoder:?}");
         assert!(
             latched.ends_with(
-                "sequence: \"fountain, latched: its message is not a byte string\", \
+                "sequence: \"fountain, latched: whole, with no message to give\", \
                  progress: (5, 5), complete: false }"
             ),
             "{latched}"
