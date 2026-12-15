@@ -29,6 +29,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   writes it and a wallet shows it for a short PSBT: classed a UR, one fragment of one, and its
   bytes from `UrDecoder::feed`, again on a repeat of the frame. Before, it was classed a UR and
   parsed as nothing. A part whose CBOR is not a byte string is refused.
+- The count of the fountain and the count of a sequence that names its place are told
+  apart. `max_fragments` held both, so a firmware that chose a small `max_fragments` for the
+  fountain (40, with 128 KiB of heap) refused a Cashu token of more than 40 parts, where the
+  crate took 256: a token is shown in frames of about 68 characters and takes many parts. A
+  sequence that names its place is now held to `max_parts` (256 by default, `MAX_UR_PARTS`),
+  and the data of the parts received to `max_message_bytes`: a part that would take the
+  sequence past it is refused, and the sequence is left as it was. Before, that data was held
+  to no limit but the frame and the count.
+- A fountain that becomes whole but whose message is not a byte string (a UR whose type has a
+  structure of its own: a `crypto-hdkey` map, for instance) no longer makes the decoder start
+  over silently. The decoder latches: it keeps the fountain, answers nothing for any frame
+  until `reset()`, and `is_complete()` stays `false`. Before, it let the fountain go as soon as
+  it was whole, and the same code on screen was assembled again and again, `progress()`
+  running from nothing to whole and back. A fountain that is whole but is not the message its
+  checksum says latches the same way.
+- A part whose hash is the sequence's but whose `total` is another is refused, and the
+  sequence is left as it was. Before, only the size of the sequence stood between it and a
+  place in it.
+- A fountain that is whole is given to `ur` no frame more, whether it answered its bytes or
+  latched: the frames are let go of and the payload alone is held, a frame of the same
+  fountain is answered from the bytes held, and one of another fountain changes nothing.
+  Before, the frames stayed until `reset()` and every later frame of the code was read by `ur`
+  again.
 
 ### Changed
 
@@ -40,10 +63,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   What is taken and what is refused is as it was: the eleven frames of the issue decode to the
   same two PSBTs.
 - A frame is held to limits before anything is kept of it: at most 4096 bytes a frame
-  (`MAX_UR_FRAME_BYTES`), 256 fragments a sequence (`MAX_UR_FRAGMENTS`, in a part that names
-  its place and in a fountain alike), 256 KiB a message (`MAX_UR_MESSAGE_BYTES`), and 1024
-  frames of a fountain that is not whole (`MAX_UR_FRAMES`; one that is whole answers its bytes
-  to every frame). These are the defaults of every decoder (`UrLimits::DEFAULT`). Before, a
+  (`MAX_UR_FRAME_BYTES`), 256 fragments a fountain (`MAX_UR_FRAGMENTS`), 256 parts a sequence
+  that names its place (`MAX_UR_PARTS`), 256 KiB a message (`MAX_UR_MESSAGE_BYTES`; and the
+  data of the parts received), and 1024 frames of a fountain that is not whole
+  (`MAX_UR_FRAMES`; one that is whole answers its bytes to every frame). These are the
+  defaults of every decoder (`UrLimits::DEFAULT`). Before, a
   part that said `1-4294967295` made the decoder ask for a place for each of its parts at once.
 - Resolved and un-ignored all three virtual-module scenario findings in
   `tests/sim_scenarios/` (#121):
@@ -62,11 +86,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `UrLimits { max_frame_bytes, max_fragments, max_message_bytes, max_frames }` and
+- `UrLimits { max_frame_bytes, max_fragments, max_parts, max_message_bytes, max_frames }` and
   `UrDecoder::with_limits(limits)`: the limits of a decoder set per instance. `UrDecoder::new()`
-  holds to `UrLimits::DEFAULT`, the four `MAX_UR_*` constants (about 5 MiB at the worst for a
-  hostile stream). The doc of `UrLimits` gives the worst case as a formula of the four numbers
-  and limits for a firmware with a 64 KiB heap that decode the PSBTs of #118 (about 34 KiB).
+  holds to `UrLimits::DEFAULT`, the five `MAX_UR_*` constants (about 5 MiB at the worst for a
+  hostile fountain). The doc of `UrLimits` gives the worst case of each form as a formula of
+  the numbers, and limits for a firmware with a 64 KiB heap that decode the PSBTs of #118
+  (about 34 KiB for a fountain, 9 KiB for a sequence of parts).
 - `ScannerCore::overflows`, `ScannerCore::is_discarding`, `Gm65Scanner::overflows` and
   `Gm65ScannerAsync::overflows`: how many codes longer than the buffer were let go of, and
   whether one is being let go of (#119)
