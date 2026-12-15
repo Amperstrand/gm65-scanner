@@ -59,6 +59,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     so a module answering the GM65 ladder at 57600 is reported as `ScannerModel::Gm65`.
   - Documented these protocol and framing boundaries on `ScannerModel`, `ScannerCore`,
     `driver::baud`, `VirtualGm65`, and `docs/GM65-PROTOCOL-FINDINGS.md`.
+- The contract of `Gm65Scanner::try_read_scan` is written where a reader looks for it, its doc
+  comment and `ScannerDriverSync::try_read_scan` (2026-12-15): a UART error met during the poll
+  is not reported. `None` comes back, the error leaves the scanner's state as it was, and the
+  bytes of that error are lost, where `read_scan` reports it (`Error(UartError)`). The behaviour
+  is as it was: a poll has no channel for an error, and `Error` on a transient overrun would
+  silence the scanner until a new init. `a_uart_error_is_reported_by_read_scan_alone` in
+  `tests/sim_scenarios/sync_scenarios.rs` pins it.
 
 ### Added
 
