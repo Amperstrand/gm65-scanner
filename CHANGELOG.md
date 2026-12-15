@@ -55,6 +55,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `Gm65Response::parse` and `Gm65Response::parse_set_response` now refuse a reply whose
+  bytes 5-6 are not `33 31` (`Gm65Response::Invalid`), where such a reply was taken as a good
+  one (#109). Both drivers take every register reply through the parser, so a module whose
+  answers lose their suffix is no longer found and no setting is read from it. Every
+  register reply the protocol document gives ends with `33 31`
+  (`docs/GM65-PROTOCOL-FINDINGS.md`, "Response Format"), so by that document a module
+  that answers as it says is not affected. The find-baud echo has its own parser and is
+  unchanged. `RESPONSE_SUFFIX` is the constant.
 - The manifests name no dependency the code does not use: `bitflags` and `maybe-async` are gone from the
   crate's dependencies (neither was used; the unification through `maybe-async` is still a plan, ARCHITECTURE.md),
   `bitflags`, `critical-section` and `embassy-usb-synopsys-otg` from the workspace table, and the

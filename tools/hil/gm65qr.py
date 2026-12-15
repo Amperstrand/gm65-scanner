@@ -29,9 +29,13 @@ WINNING_CAP = rig.QR_WINNING_CAP
 WINNING_INVERTED = True
 WINNING_ECCH = True
 
-# GM65 register-response frame: prefix 02 00 00 01, value, suffix 33 31.
-# Leaks into scan payloads when a trigger ACK races the decode (bench-verified).
-_ACK_FRAME = re.compile(rb"^\x02\x00\x00\x01.\x0031")
+# GM65 register-response frame, seven bytes: prefix 02 00 00 01, the
+# register value, suffix 33 31 (gm65-scanner docs/GM65-PROTOCOL-FINDINGS.md
+# "Response Format"). An ACK is the same frame with the value 00, specter-diy's
+# SUCCESS (src/hosts/qr.py). Leaks into scan payloads when a trigger ACK
+# races the decode (bench-verified). The value byte is any byte, a line
+# feed included: `.` would stop at one.
+_ACK_FRAME = re.compile(rb"^\x02\x00\x00\x01[\x00-\xff]\x33\x31")
 
 ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789abcdefghijklmnopqrstuvwxyz"
 
