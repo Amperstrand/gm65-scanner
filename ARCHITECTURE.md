@@ -81,7 +81,7 @@ gm65-scanner/
 ├── src/
 │   ├── lib.rs              (107 lines)  — crate root, public exports
 │   ├── buffer.rs           (263 lines)  — ScanBuffer: EOL-terminated UART data accumulation
-│   ├── decoder.rs          (1599 lines) — payload classification (Cashu, UR, plaintext); the forms of a UR
+│   ├── decoder.rs          (1600 lines) — payload classification (Cashu, UR, plaintext); the forms of a UR
 │   │                                      frame, the progress of a sequence and the limits a frame is held to.
 │   │                                      Bytewords, the fountain, CBOR and Bech32 are the `ur`, `minicbor`
 │   │                                      and `bech32` crates' (the codec of #118 is gone from the crate)
