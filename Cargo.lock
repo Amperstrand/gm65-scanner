@@ -931,14 +931,12 @@ name = "gm65-scanner"
 version = "0.2.0"
 dependencies = [
  "bech32",
- "bitflags 2.11.0",
  "defmt 1.0.1",
  "embassy-time",
  "embedded-graphics",
  "embedded-hal 0.2.7",
  "embedded-io-async",
  "futures-executor",
- "maybe-async",
  "minicbor",
  "nb 1.1.0",
  "ur",
@@ -1070,17 +1068,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1525a2a28c7f4fa0fc98bb91ae755d1e2d1505079e05539e35bc876b5d65ae9"
 dependencies = [
  "regex-automata",
-]
-
-[[package]]
-name = "maybe-async"
-version = "0.2.11"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "746873a384ad60adc5db74471dfaba74bd278afbdcfd81db93fafcdfc8b5ca0c"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.117",
 ]
 
 [[package]]
@@ -2076,8 +2063,3 @@ dependencies = [
  "quote",
  "syn 2.0.117",
 ]
-
-[[patch.unused]]
-name = "nt35510"
-version = "0.2.1"
-source = "git+https://github.com/Amperstrand/nt35510?rev=4b1ad17#4b1ad177bfcf1ffee7f452238eaf91a80a817a44"
