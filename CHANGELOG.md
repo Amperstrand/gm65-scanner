@@ -83,6 +83,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     so a module answering the GM65 ladder at 57600 is reported as `ScannerModel::Gm65`.
   - Documented these protocol and framing boundaries on `ScannerModel`, `ScannerCore`,
     `driver::baud`, `VirtualGm65`, and `docs/GM65-PROTOCOL-FINDINGS.md`.
+- The contract of `Gm65Scanner::try_read_scan` is written where a reader looks for it, its doc
+  comment and `ScannerDriverSync::try_read_scan` (2026-12-15): a UART error met during the poll
+  is not reported. `None` comes back, the error leaves the scanner's state as it was, and the
+  bytes of that error are lost, where `read_scan` reports it (`Error(UartError)`). The behaviour
+  is as it was: a poll has no channel for an error, and `Error` on a transient overrun would
+  silence the scanner until a new init. `a_uart_error_is_reported_by_read_scan_alone` in
+  `tests/sim_scenarios/sync_scenarios.rs` pins it.
 
 ### Added
 
@@ -100,6 +107,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   turns on `std`): a virtual GM65 module and a virtual `embassy-time` clock, so the real
   drivers run in host tests with no hardware and no real time (`tests/sim_scenarios`), and a
   pseudo-random byte-stream test of the scan reader (`tests/core_random_streams`)
+- A twin in `tests/sim_scenarios/sync_scenarios.rs` for every scenario of `async_scenarios.rs`
+  that is about the module or the driver, under the same name (25 of the 27: the blocking driver
+  has no call to twin `find_baud_asks_the_module_its_rate` with, and the corrupted-suffix scenario
+  is #125's). Where the async scenario measures virtual time, the twin asserts what the blocking
+  driver does instead. For that, `VirtualGm65::scan_after_empty_polls` sends a code while the
+  blocking driver is in a read, and `VirtualGm65::empty_polls` counts how long it waited.
 
 ## [0.2.0] - 2026-04-12
 
