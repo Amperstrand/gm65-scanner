@@ -45,6 +45,12 @@ embassy-time = { workspace = true, optional = true }
 # Always required
 bitflags = "2.6"
 maybe-async = "0.2"
+# The codec of the UR frames a wallet shows: Bytewords, the fountain, CBOR.
+ur = { version = "0.5", default-features = false }
+# The Bech32 checksum of a code in Legacy BC-UR, which is not the one of BIP-173.
+bech32 = { version = "0.12", default-features = false }
+# The byte strings the frames carry their payload in.
+minicbor = { version = "2", default-features = false }
 
 [dev-dependencies]
 futures-executor = "0.3"

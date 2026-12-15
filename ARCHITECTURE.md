@@ -79,24 +79,35 @@ firmware for the STM32F469I-Discovery board. The project serves as:
 ```
 gm65-scanner/
 ├── src/
-│   ├── lib.rs              (90 lines)   — crate root, public exports
-│   ├── buffer.rs           (262 lines)  — ScanBuffer: EOL-terminated UART data accumulation
-│   ├── decoder.rs          (488 lines)  — payload classification (Cashu, UR, plaintext)
-│   ├── display_util.rs     (306 lines)  — text wrapping/visibility math (testable, no hardware)
-│   ├── protocol.rs         (524 lines)  — GM65 command frame encoding/decoding
-│   ├── scanner_core.rs     (1470 lines) — ScannerCore: sans-IO state machine + init sequence
-│   ├── settings.rs         (91 lines)   — ScannerSettings + config constants
-│   └── driver/
-│       ├── mod.rs          (66 lines)   — module root, public re-exports
-│       ├── types.rs        (222 lines)  — ScannerConfig, ScannerError, ScannerState, etc.
-│       ├── traits.rs       (93 lines)   — ScannerDriverSync + ScannerDriver traits
-│       ├── io.rs           (87 lines)   — ScannerIO abstraction (foundation for maybe-async)
-│       ├── sync.rs         (981 lines)  — Gm65Scanner<UART>: blocking driver
-│       ├── async_.rs       (1148 lines) — Gm65ScannerAsync<UART>: embassy async driver
-│       └── test_helpers.rs (58 lines)   — mock UART for unit tests
-├── tests/                  — 170 unit tests
+│   ├── lib.rs              (107 lines)  — crate root, public exports
+│   ├── buffer.rs           (263 lines)  — ScanBuffer: EOL-terminated UART data accumulation
+│   ├── decoder.rs          (1599 lines) — payload classification (Cashu, UR, plaintext); the forms of a UR
+│   │                                      frame, the progress of a sequence and the limits a frame is held to.
+│   │                                      Bytewords, the fountain, CBOR and Bech32 are the `ur`, `minicbor`
+│   │                                      and `bech32` crates' (the codec of #118 is gone from the crate)
+│   ├── display_util.rs     (310 lines)  — text wrapping/visibility math (testable, no hardware)
+│   ├── policy.rs           (88 lines)   — the blessed module configurations (scan policies)
+│   ├── protocol.rs         (645 lines)  — GM65 command frame encoding/decoding
+│   ├── scanner_core.rs     (1648 lines) — ScannerCore: sans-IO state machine + init sequence
+│   ├── settings.rs         (106 lines)  — ScannerSettings + config constants
+│   ├── driver/
+│   │   ├── mod.rs          (74 lines)   — module root, public re-exports
+│   │   ├── types.rs        (224 lines)  — ScannerConfig, ScannerError, ScannerState, etc.
+│   │   ├── traits.rs       (90 lines)   — ScannerDriverSync + ScannerDriver traits
+│   │   ├── io.rs           (96 lines)   — ScannerIO abstraction (foundation for maybe-async)
+│   │   ├── baud.rs         (291 lines)  — multi-baud init: the baud-switch hook and the sequence that uses it
+│   │   ├── sync.rs         (1500 lines) — Gm65Scanner<UART>: blocking driver
+│   │   ├── async_.rs       (1724 lines) — Gm65ScannerAsync<UART>: embassy async driver
+│   │   └── test_helpers.rs (58 lines)   — mock UART for unit tests
+│   └── sim/                (1491 lines) — a virtual GM65 module, its wire and a virtual clock (feature `sim`, host only)
+├── tests/
+│   ├── core_random_streams.rs — 512 pseudo-random byte streams through the scan reader
+│   └── sim_scenarios/         — the real drivers against the virtual module (feature `sim`)
 └── Cargo.toml
 ```
+
+Line counts are `wc -l` of 2026-12-15. The crate's own unit tests, most of them in the
+modules under `#[cfg(test)]`, are 207 with `cargo test -p gm65-scanner --lib`.
 
 ### 2.2 Sans-IO Core Pattern
 

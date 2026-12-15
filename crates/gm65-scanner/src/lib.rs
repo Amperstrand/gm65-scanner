@@ -59,16 +59,13 @@
 extern crate alloc;
 
 pub mod buffer;
-mod bytewords;
 pub mod decoder;
 pub mod display_util;
 pub mod driver;
-mod fountain;
 pub mod policy;
 pub mod protocol;
 pub mod scanner_core;
 pub mod settings;
-mod sha256;
 
 /// A virtual GM65 module for host tests (feature `sim`).
 #[cfg(feature = "sim")]

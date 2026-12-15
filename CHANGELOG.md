@@ -28,6 +28,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The UR frames are read by the ecosystem's crates, not by a codec of this crate's own: `ur`
+  0.5 (Bytewords, the fountain and the CBOR of the parts), `minicbor` 2 (the byte strings) and
+  `bech32` 0.12 (the checksum a code in Legacy BC-UR closes on), all three `no_std`. The
+  `bytewords.rs`, `fountain.rs` and `sha256.rs` of #118 are gone; `decoder.rs` is the reading of
+  a frame's form and header, the progress of a sequence, and the limits a frame is held to.
+  What is taken and what is refused is as it was: the eleven frames of the issue decode to the
+  same two PSBTs.
+- A frame is held to limits before anything is kept of it: at most 4096 bytes a frame
+  (`MAX_UR_FRAME_BYTES`), 256 fragments a sequence (`MAX_UR_FRAGMENTS`, in a part that names
+  its place and in a fountain alike), 256 KiB a message (`MAX_UR_MESSAGE_BYTES`), and 1024
+  frames of a fountain that is not whole (`MAX_UR_FRAMES`; one that is whole answers its bytes
+  to every frame). Before, a part that said `1-4294967295` made the decoder ask for a place
+  for each of its parts at once.
 - Resolved and un-ignored all three virtual-module scenario findings in
   `tests/sim_scenarios/` (#121):
   - `try_read_scan_strips_stale_response_bytes_too` now passes against the fixed blocking

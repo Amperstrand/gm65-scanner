@@ -252,8 +252,8 @@ is the driver.
 | `protocol.rs` | Command frames match specter-diy bytes, response parsing, register addresses |
 | `scanner_core.rs` | State machine, init sequence (all InitAction paths), settings, serial output fix |
 | `buffer.rs` | Push, clear, EOL detection (`\r\n`, `\r`, `\n`), data stripping, overflow |
-| `decoder.rs` | Payload classification, the three forms of UR frame (`UR:` in either case, a fountain, a code in Legacy BC-UR in one frame, a part that names its place), multi-part reassembly, edge cases |
-| `bytewords.rs`, `fountain.rs`, `sha256.rs` | The fountain behind `UR:<type>/<seq>-<len>/<fragment>`: Bytewords in the minimal style, CRC-32, the generator of the reference, and the decoder of its parts |
+| `decoder.rs` | Payload classification, the three forms of UR frame (`UR:` in either case, a fountain, a code in Legacy BC-UR in one frame, a part that names its place), multi-part reassembly, the limits a frame is held to, edge cases. The eleven frames of #118 in the order of the issue and in another order with repeats, to the bytes the references decode them to; a fountain that never becomes whole is read up to `MAX_UR_FRAMES` frames and no more; 6,000 pseudo-random strings (arbitrary bytes, the frames of #118 changed at random, parts that name a place) through the four entry points, with no panic and the limits held |
+| `ur`, `minicbor`, `bech32` | Dependencies: the codec is theirs, not this crate's. `ur` 0.5 reads Bytewords, the fountain and the CBOR of the parts; `bech32` 0.12 closes the checksum of the legacy; `minicbor` 2 reads the byte strings. All three are `no_std` |
 | `driver/types.rs` | Display formatting, config defaults, status fields |
 | `driver/sync.rs` | Mock UART tests: init, ping, get/set setting, trigger/stop, state transitions |
 | `driver/async_.rs` | Mock UART tests: init, ping, get/set setting, trigger/stop, cancel, state transitions |
