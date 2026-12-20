@@ -26,7 +26,9 @@ import gm65qr
 import rig
 from tollgate_lab import BenchLockHeldError, acquire_bench_lock, ensure_run_headroom
 
-COORDINATOR = "192.168.13.221:20408"
+# The canonical coordinator (conwrt-bench docs/labgrid-coordination.md, "Client
+# conventions"); the retired 192.168.13.221:20408 refused connections on 2026-12-20.
+COORDINATOR = os.environ.get("LABGRID_COORDINATOR", "192.168.13.208:20408")
 PLACE = "gm65-qr-loopback"
 
 EXPERIMENTS = [

@@ -4,7 +4,8 @@
 # machine — this rig reuses the same physical CYD + ST-Link).
 set -euo pipefail
 
-COORDINATOR="${LABGRID_COORDINATOR:-192.168.13.221:20408}"
+# The canonical coordinator (the retired 192.168.13.221:20408 refuses connections).
+COORDINATOR="${LABGRID_COORDINATOR:-192.168.13.208:20408}"
 EXPORTER_NAME="${LABGRID_EXPORTER_NAME:-ai-legion-small-microfips}"
 PLACE="gm65-qr-loopback"
 

@@ -77,9 +77,9 @@ The place `gm65-qr-loopback` binds BOTH bench tokens
 (`ai-legion-small-microfips/cyd-serial` + `.../stm32-stlink`). Other
 projects (micronuts-class) reserve the pair:
 
-    labgrid-client -x 192.168.13.221:20408 -p gm65-qr-loopback acquire
+    labgrid-client -x 192.168.13.208:20408 -p gm65-qr-loopback acquire
     # ... drive via tools/hil/rig.py + gm65qr.py (direct I/O, flock honored)
-    labgrid-client -x 192.168.13.221:20408 -p gm65-qr-loopback release
+    labgrid-client -x 192.168.13.208:20408 -p gm65-qr-loopback release
 
 Or via the labgrid pytest plugin: `pytest --lg-env tools/hil/labgrid-env.yaml`.
 Place tags carry live state (`firmware=`, `test=`, `owner=`, `ts=`) —

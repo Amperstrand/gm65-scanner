@@ -8,6 +8,7 @@ Run:
 """
 
 import json
+import os
 import subprocess
 import time
 
@@ -82,11 +83,16 @@ def qr_rig(rig_lock, artifacts_dir):
                         else "RESTORE-FAILED")
 
 
+# The canonical coordinator (conwrt-bench docs/labgrid-coordination.md, "Client
+# conventions"); the retired 192.168.13.221:20408 refused connections on 2026-12-20.
+COORDINATOR = os.environ.get("LABGRID_COORDINATOR", "192.168.13.208:20408")
+
+
 def _note_place(**tags):
     args = [f"{k}={v}" for k, v in tags.items()]
     args.append(f"ts={time.strftime('%Y%m%dT%H%M%S')}")
     subprocess.run(
-        ["labgrid-client", "-x", "192.168.13.221:20408", "-p", "gm65-qr-loopback",
+        ["labgrid-client", "-x", COORDINATOR, "-p", "gm65-qr-loopback",
          "set-tags", *args],
         capture_output=True, timeout=10,
     )
