@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The board stack is the fleet's release set again: `cargo update` inside the
+  compatible ranges (78 lock changes; `embassy-time` 0.5.1 → 0.5.2,
+  `embassy-usb-driver` 0.2.1 → 0.2.2, `embassy-time-driver` 0.2.2 → 0.2.3,
+  `defmt` 1.0.1 → 1.2.0, `cortex-m` 0.7.7 → 0.7.10 and the rest of the
+  refresh), with the embassy crates staying on the March 2026 release set —
+  the newest that the published `embassy-stm32` serves. The fleet's pins are
+  read from the locks by `Amperstrand/hackathon-tooling`
+  `scripts/stack-pins.py`; the policy is its `docs/handbook/stack-pins.md`.
+- `stm32f469i-disc` is pinned at `24abe4f`: that BSP's `main` builds and
+  lints again (its CI had been red since 2026-08-06), and it pins `nt35510`
+  at the tag `v0.2.1`.
+- `nt35510` in the F469 example is at the tag `v0.2.1` (`49a372c`) — the one
+  rev of that crate the fleet pins; it was `263d8e4`, so the workspace built
+  two versions of it.
+- CI builds with `--locked`: the committed `Cargo.lock` is what it tests.
+
+
 ### Fixed
 
 - `Gm65Scanner::try_read_scan` now strips leading leaked 7-byte register-response frames
