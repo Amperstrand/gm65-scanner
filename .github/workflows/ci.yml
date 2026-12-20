@@ -18,14 +18,14 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Run tests
-        run: cargo test -p gm65-scanner --lib
+        run: cargo --locked test -p gm65-scanner --lib
       - name: Run tests (async)
-        run: cargo test -p gm65-scanner --features async --lib
+        run: cargo --locked test -p gm65-scanner --features async --lib
       - name: Run doctests (async)
-        run: cargo test -p gm65-scanner --features async --doc
+        run: cargo --locked test -p gm65-scanner --features async --doc
       # The real drivers against the virtual module (the `sim` feature): no hardware.
       - name: Run tests against the virtual module
-        run: cargo test -p gm65-scanner --features sim
+        run: cargo --locked test -p gm65-scanner --features sim
 
   check-features:
     name: Check Features
@@ -35,15 +35,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - name: Check sync (default)
-        run: cargo check -p gm65-scanner
+        run: cargo --locked check -p gm65-scanner
       - name: Check async
-        run: cargo check -p gm65-scanner --features async
+        run: cargo --locked check -p gm65-scanner --features async
       - name: Check defmt
-        run: cargo check -p gm65-scanner --features defmt
+        run: cargo --locked check -p gm65-scanner --features defmt
       - name: Check async + defmt
-        run: cargo check -p gm65-scanner --features async,defmt
+        run: cargo --locked check -p gm65-scanner --features async,defmt
       - name: Check all features
-        run: cargo check -p gm65-scanner --all-features
+        run: cargo --locked check -p gm65-scanner --all-features
 
   cross-compile:
     name: Cross-compile (ARM)
@@ -55,13 +55,13 @@ jobs:
           targets: thumbv7em-none-eabihf
       - uses: Swatinem/rust-cache@v2
       - name: Build sync firmware
-        run: cargo build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin stm32f469i-disco-scanner --no-default-features --features sync-mode
+        run: cargo --locked build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin stm32f469i-disco-scanner --no-default-features --features sync-mode
       - name: Build async firmware
-        run: cargo build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin async_firmware --no-default-features --features scanner-async,defmt
+        run: cargo --locked build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin async_firmware --no-default-features --features scanner-async,defmt
       - name: Build sync HIL test
-        run: cargo build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin hil_test_sync --no-default-features --features hil-tests,defmt
+        run: cargo --locked build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin hil_test_sync --no-default-features --features hil-tests,defmt
       - name: Build async HIL test
-        run: cargo build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin hil_test_async --no-default-features --features scanner-async,defmt,gm65-scanner/hil-tests
+        run: cargo --locked build --release --target thumbv7em-none-eabihf -p stm32f469i-disco-scanner --bin hil_test_async --no-default-features --features scanner-async,defmt,gm65-scanner/hil-tests
 
   lint:
     name: Lint
@@ -76,15 +76,15 @@ jobs:
       - name: Check formatting
         run: cargo fmt --all -- --check
       - name: Clippy (sync, default)
-        run: cargo clippy -p gm65-scanner -- -D warnings
+        run: cargo --locked clippy -p gm65-scanner -- -D warnings
       - name: Clippy (async)
-        run: cargo clippy -p gm65-scanner --features async -- -D warnings
+        run: cargo --locked clippy -p gm65-scanner --features async -- -D warnings
       - name: Clippy (async + defmt)
-        run: cargo clippy -p gm65-scanner --features async,defmt -- -D warnings
+        run: cargo --locked clippy -p gm65-scanner --features async,defmt -- -D warnings
       - name: Clippy (sync firmware)
-        run: cargo clippy -p stm32f469i-disco-scanner --features sync-mode,defmt --target thumbv7em-none-eabihf -- -D warnings
+        run: cargo --locked clippy -p stm32f469i-disco-scanner --features sync-mode,defmt --target thumbv7em-none-eabihf -- -D warnings
       - name: Clippy (async firmware)
-        run: cargo clippy -p stm32f469i-disco-scanner --no-default-features --features scanner-async,defmt --target thumbv7em-none-eabihf -- -D warnings
+        run: cargo --locked clippy -p stm32f469i-disco-scanner --no-default-features --features scanner-async,defmt --target thumbv7em-none-eabihf -- -D warnings
 
   spec-quotes:
     name: Spec quotes (greatspectations)
