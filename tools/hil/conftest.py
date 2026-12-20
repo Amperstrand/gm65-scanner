@@ -10,6 +10,7 @@ place — never the reverse. The place doubles as a state record (tags).
 """
 
 import json
+import os
 import subprocess
 import time
 from pathlib import Path
@@ -23,7 +24,9 @@ import rig
 RESULTS_DIR = Path(__file__).parent / "results"
 LEDGER_PATH = RESULTS_DIR / "history.jsonl"
 PLACE = "gm65-qr-loopback"
-COORDINATOR = "192.168.13.221:20408"
+# The canonical coordinator (conwrt-bench docs/labgrid-coordination.md, "Client
+# conventions"); the retired 192.168.13.221:20408 refused connections on 2026-12-20.
+COORDINATOR = os.environ.get("LABGRID_COORDINATOR", "192.168.13.208:20408")
 
 LG_ACQUIRED_KEY = pytest.StashKey[bool]()
 
@@ -52,12 +55,24 @@ def _lg_coordinator_up() -> bool:
 
 def _lg_acquire_or_exit():
     acquired = _lg("acquire")
-    if acquired.returncode != 0:
+    if acquired.returncode == 0:
+        return
+    said = acquired.stderr.strip() or acquired.stdout.strip()
+    if "matches nothing" in said:
+        # The place is not on the coordinator at all — not a holder to wait for. Seen on
+        # 2026-12-20 against the canonical coordinator: the embedded projects' places were
+        # made on the retired one, and their exporters still register there.
         pytest.exit(
-            f"labgrid place {PLACE} is acquired by another session "
-            f"({acquired.stderr.strip() or 'see labgrid-client who'})",
+            f"labgrid place {PLACE} is not on the coordinator {COORDINATOR} ({said}); "
+            "make it with tools/hil/labgrid-place.sh once the rig's exporter registers "
+            "there (Amperstrand/conwrt-bench#194)",
             returncode=3,
         )
+    pytest.exit(
+        f"labgrid place {PLACE} is acquired by another session "
+        f"({said or 'see labgrid-client who'})",
+        returncode=3,
+    )
 
 
 def pytest_sessionstart(session):
