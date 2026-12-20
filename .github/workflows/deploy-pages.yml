@@ -28,10 +28,16 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      # wasm-bindgen-cli must match the wasm-bindgen crate version in Cargo.lock
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: wasm-bindgen-cli@0.2.128
+      # wasm-bindgen-cli must match the wasm-bindgen crate version in Cargo.lock: the
+      # bindgen format is version-locked. The lock says which; nothing here does. (A
+      # typed 0.2.128 stood here while a lock refresh moved the crate to 0.2.130.)
+      - name: wasm-bindgen-cli, at the version the lock resolves
+        run: |
+          v="$(cargo metadata --format-version 1 --locked | jq -r '.packages[] | select(.name == "wasm-bindgen") | .version')"
+          test -n "$v"
+          echo "wasm-bindgen-cli $v"
+          # --force: the runner image ships its own wasm-bindgen, at whatever version it froze
+          cargo install wasm-bindgen-cli --version "$v" --locked --force
       - run: cargo build -p playground-wasm --target wasm32-unknown-unknown --release
       - run: |
           wasm-bindgen --target web \
