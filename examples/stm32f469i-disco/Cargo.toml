@@ -59,7 +59,8 @@ embassy-time = { workspace = true, optional = true }
 embassy-usb = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 embassy-futures = { workspace = true, optional = true }
-embassy-stm32f469i-disco = { git = "https://github.com/Amperstrand/embassy-stm32f469i-disco", tag = "v0.3.0", optional = true, default-features = false, features = ["display", "touch"] }
+# The tag v0.3.0 (2ff1f2a): the BSP's first, board-run 2026-12-23 — the fleet's one pin for this board.
+embassy-stm32f469i-disco = { git = "https://github.com/Amperstrand/embassy-stm32f469i-disco", rev = "2ff1f2a", optional = true, default-features = false, features = ["display", "touch"] }
 
 [[bin]]
 name = "baud_probe"
