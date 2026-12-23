@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `AGENTS.md` gains "The board": the board's facts live once in the embassy BSP
+  (`v0.3.0`), with the handbook's map of where each fact is; this file's board lore
+  is the project's own experience of them, the canonical text the BSP's.
 - The board example pins the BSP in the fleet's form: its rev `2ff1f2a`, the tag
   `v0.3.0` named beside it, where #136 had written `tag = "v0.3.0"`. The ops
   pin-surface check reads a tag as unpinned — a tag can be re-pointed, and the
