@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The board example pins the BSP in the fleet's form: its rev `2ff1f2a`, the tag
+  `v0.3.0` named beside it, where #136 had written `tag = "v0.3.0"`. The ops
+  pin-surface check reads a tag as unpinned — a tag can be re-pointed, and the
+  next `cargo update` moves it. The same commit.
 - CI gains the BSP's gates (the fleet's CI parity, 2026-12-23): an MSRV job on
   the crate's declared 1.91, `cargo-machete`, and `cargo-deny` (advisories
   reported, bans/licenses/sources blocking; `deny.toml` new) — plus the
