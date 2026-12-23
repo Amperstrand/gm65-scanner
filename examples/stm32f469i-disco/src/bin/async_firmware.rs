@@ -341,14 +341,15 @@ async fn init_peripherals() -> Peripherals {
     }
 
     log_info!("Initializing display...");
-    let mut display = DisplayCtrl::new(
+    let mut display = DisplayCtrl::try_new(
         framebuffer_bytes,
         p.LTDC,
         p.DSIHOST,
         p.PJ2,
         p.PH7,
         BoardHint::ForceNt35510,
-    );
+    )
+    .expect("display init");
     crate::display_async::render_status(&mut display.fb(), "Initializing...");
     let display_result = bist::test_display_init(&mut display);
 
