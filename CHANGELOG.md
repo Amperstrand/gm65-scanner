@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI gains the BSP's gates (the fleet's CI parity, 2026-12-23): an MSRV job on
+  the crate's declared 1.91, `cargo-machete`, and `cargo-deny` (advisories
+  reported, bans/licenses/sources blocking; `deny.toml` new) — plus the
+  changelog gate every PR now meets. What the jobs found, fixed in the same
+  change: the board example's `heapless` moves 0.8 → 0.9 (clearing the unsound
+  advisories against 0.8, as the BSP's did); the seven dependencies the BSP
+  had absorbed (embedded-display-controller, embedded-hal, embedded-text,
+  nt35510, otm8009a, stm32-fmc, stm32f4) leave its manifest; `embedded-hal`
+  leaves `tools/cyd-qr`, which never names it.
+
 - The board stack is the fleet's release set again: `cargo update` inside the
   compatible ranges (78 lock changes; `embassy-time` 0.5.1 → 0.5.2,
   `embassy-usb-driver` 0.2.1 → 0.2.2, `embassy-time-driver` 0.2.2 → 0.2.3,
