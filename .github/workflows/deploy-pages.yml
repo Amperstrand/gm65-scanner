@@ -9,6 +9,14 @@ on:
       - "Cargo.lock"
       - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
+    inputs:
+      e2e_only:
+        description: >-
+          Run the e2e job against a copy of the built site served in the job,
+          deploying nothing. This is how a change to this workflow is tried
+          from a branch: the github-pages environment admits main alone.
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -16,7 +24,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
+  # A run that deploys nothing must not cancel one that does (#133).
+  group: ${{ inputs.e2e_only && 'pages-e2e' || 'pages' }}
   cancel-in-progress: true
 
 jobs:
@@ -47,9 +56,17 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
+      # The same site as an ordinary artifact, for the e2e job to serve itself
+      # when e2e_only is set (the pages artifact is a tarball for the deploy).
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.e2e_only }}
+        with:
+          name: site
+          path: _site
 
   deploy:
     needs: build
+    if: ${{ !inputs.e2e_only }}
     runs-on: ubuntu-latest
     outputs:
       page_url: ${{ steps.deployment.outputs.page_url }}
@@ -61,7 +78,12 @@ jobs:
         uses: actions/deploy-pages@v4
 
   e2e:
-    needs: deploy
+    needs: [build, deploy]
+    # After a build that succeeded: on a deployment that succeeded, or when
+    # none was asked for.
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success'
+          && (needs.deploy.result == 'success' || inputs.e2e_only) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,8 +92,32 @@ jobs:
           node-version: 22
       - run: npm ci
         working-directory: playground-wasm/e2e
+      # Run where the lockfile is: npx then takes the Playwright the project
+      # pins and installs the browsers that version's tests launch. Without
+      # the working directory this ran at the repository's root, found no
+      # project, and took the newest Playwright on npm -- 1.66.0 on
+      # 2026-12-15, against the 1.63.0 the lockfile pins -- whose headless
+      # shell is another revision than the one `playwright test` looked for
+      # (#133). The browser is named, and may stay: the pinned version
+      # installs its own.
       - run: npx playwright install --with-deps chromium
+        working-directory: playground-wasm/e2e
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.e2e_only }}
+        with:
+          name: site
+          path: _site
+      # The spec takes its target from PLAYGROUND_URL, "or a local server".
+      - name: Serve the built site in this job
+        if: ${{ inputs.e2e_only }}
+        run: |
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory _site &
+          for _ in $(seq 1 50); do
+            curl -fsS http://127.0.0.1:4173/ >/dev/null && break
+            sleep 0.2
+          done
+          curl -fsS http://127.0.0.1:4173/ >/dev/null
       - run: npx playwright test
         working-directory: playground-wasm/e2e
         env:
-          PLAYGROUND_URL: ${{ needs.deploy.outputs.page_url }}
+          PLAYGROUND_URL: ${{ inputs.e2e_only && 'http://127.0.0.1:4173/' || needs.deploy.outputs.page_url }}
