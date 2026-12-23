@@ -1,0 +1,57 @@
+# cargo-deny, with the BSP's policy (Amperstrand/embassy-stm32f469i-disco,
+# deny.toml): advisories are informational — a finding is reported, never
+# blocks a merge; bans, licenses and sources do block. The split is the
+# cargo-deny-action README's own recommendation, so that a newly published
+# advisory does not suddenly block a merge.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+ignore = [
+    # bare-metal 0.2.5 is deprecated and archived (RUSTSEC-2026-0110), a
+    # transitive of cortex-m 0.7 — which the whole pinned March-2026 embassy
+    # release set carries, and so both board support packages here. No safe
+    # upgrade exists on that line; the next embassy wave move is what clears
+    # it. None of this repository's code uses it. (The BSP ignores it with
+    # the same reason.)
+    "RUSTSEC-2026-0110",
+]
+
+[licenses]
+version = 2
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "0BSD",
+    "Zlib",
+    "Unicode-3.0",
+    "Unlicense",
+    # The Rust Bitcoin ecosystem's crates (bitcoin-internals, bitcoin_hashes,
+    # bitcoin-consensus-encoding) are CC0: a public-domain dedication, as
+    # permissive as a licence gets.
+    "CC0-1.0",
+    # minicbor: BlueOak, a permissive licence.
+    "BlueOak-1.0.0",
+]
+
+[sources]
+# The registry only — and the fleet's own forks, which have no registry
+# release: the two board support packages this repository consumes, and
+# what the sync one brings (the nt35510 and otm8009a panel crates, the
+# stm32f4xx-hal fork).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-git = [
+    "https://github.com/Amperstrand/embassy-stm32f469i-disco",
+    "https://github.com/Amperstrand/stm32f469i-disc",
+    "https://github.com/Amperstrand/nt35510",
+    "https://github.com/Amperstrand/otm8009a",
+    "https://github.com/Amperstrand/stm32f4xx-hal",
+]

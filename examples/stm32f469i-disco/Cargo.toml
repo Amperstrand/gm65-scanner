@@ -21,8 +21,7 @@ scanner-async = [
     "dep:embassy-sync", "dep:embassy-futures",
     "dep:panic-halt",
     "dep:embedded-io", "dep:embedded-io-async",
-    "dep:stm32-fmc", "dep:nt35510", "dep:otm8009a",
-    "dep:embedded-display-controller", "dep:embassy-stm32f469i-disco",
+    "dep:embassy-stm32f469i-disco",
     "dep:stm32-metapac",
 ]
 defmt = [
@@ -38,10 +37,8 @@ defmt = { workspace = true, optional = true }
 defmt-rtt = { workspace = true, optional = true }
 panic-probe = { workspace = true, optional = true }
 panic-halt = { workspace = true, optional = true }
-embedded-hal = { workspace = true }
 embedded-hal-02 = { workspace = true }
 embedded-graphics = { workspace = true }
-embedded-text = { workspace = true }
 heapless = { workspace = true }
 linked_list_allocator = { workspace = true }
 nb = { workspace = true }
@@ -51,7 +48,6 @@ usbd-serial = { workspace = true, optional = true }
 qrcodegen-no-heap = { workspace = true }
 gm65-scanner = { workspace = true, default-features = false }
 stm32f469i-disc = { workspace = true, default-features = false, features = ["usb_fs", "framebuffer"], optional = true }
-stm32f4 = { version = "0.16", features = ["stm32f469"], optional = true }
 
 embedded-io = { version = "0.7", optional = true }
 embedded-io-async = { version = "0.7", optional = true }
@@ -63,11 +59,6 @@ embassy-time = { workspace = true, optional = true }
 embassy-usb = { workspace = true, optional = true }
 embassy-sync = { workspace = true, optional = true }
 embassy-futures = { workspace = true, optional = true }
-stm32-fmc = { version = "0.4.0", features = ["sdram"], optional = true }
-# The tag v0.2.1 (49a372c): the one rev of this crate the fleet pins.
-nt35510 = { git = "https://github.com/Amperstrand/nt35510", rev = "49a372c", optional = true }
-otm8009a = { git = "https://github.com/Amperstrand/otm8009a", rev = "76dcda9", optional = true }
-embedded-display-controller = { version = "0.2.0", optional = true }
 embassy-stm32f469i-disco = { git = "https://github.com/Amperstrand/embassy-stm32f469i-disco", tag = "v0.3.0", optional = true, default-features = false, features = ["display", "touch"] }
 
 [[bin]]
