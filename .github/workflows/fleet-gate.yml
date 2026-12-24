@@ -1,0 +1,39 @@
+name: Fleet gate
+on:
+  push:
+    branches: [main, "feat/**"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  # The gates this repository grew on 2026-12-23 — format, clippy, the MSRV,
+  # cargo-machete, cargo-deny — defined once for the fleet, and pinned here by
+  # commit. They left ci.yml for this file with their commands unchanged:
+  # --locked on every cargo command, the five clippy runs (three of the
+  # library by feature set, two of the firmware cross-compiled), the library
+  # checked on its declared 1.91 with --all-features. ci.yml keeps what is this
+  # repository's alone: the tests, the feature checks, the cross-compiles, the
+  # spec quotes, the publish dry run.
+  gate:
+    name: The fleet's gate
+    uses: Amperstrand/.github/.github/workflows/rust-embedded.yml@48a535b9a832274462fb39bbb0a0515d4077b15f
+    with:
+      toolchain: "stable"
+      locked: true
+      # The base run lints the workspace on the host. The firmware binary is
+      # no_std with its own panic handler, so the host cannot build its test
+      # target; its clippy runs are below, cross-compiled.
+      clippy-flags: "--workspace --exclude stm32f469i-disco-scanner"
+      clippy-runs: |
+        -p gm65-scanner
+        -p gm65-scanner --features async
+        -p gm65-scanner --features async,defmt
+        -p stm32f469i-disco-scanner --features sync-mode,defmt --target thumbv7em-none-eabihf
+        -p stm32f469i-disco-scanner --no-default-features --features scanner-async,defmt --target thumbv7em-none-eabihf
+      msrv: "1.91.0"
+      msrv-flags: "-p gm65-scanner --all-features"
+      unused-deps: true
+      cargo-deny: true

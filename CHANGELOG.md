@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The gates this repository grew yesterday — format, clippy, the MSRV,
+  `cargo-machete`, `cargo-deny` — are the fleet's now, defined once in the
+  org's reusable workflow and pinned here by commit (`fleet-gate.yml`). They
+  left `ci.yml` with their commands unchanged: `--locked` on every cargo
+  command, the five clippy runs (three of the library by feature set, two of
+  the firmware cross-compiled), the library checked on its declared 1.91 with
+  `--all-features`. What the gate could not express until tonight — more than
+  one clippy command, and `--locked` — is what [`.github#38`](https://github.com/Amperstrand/.github/pull/38)
+  added to it. `ci.yml` keeps what is this repository's alone: the tests, the
+  feature checks, the cross-compiles, the spec quotes, the publish dry run.
 - `AGENTS.md` gains "The board": the board's facts live once in the embassy BSP
   (`v0.3.0`), with the handbook's map of where each fact is; this file's board lore
   is the project's own experience of them, the canonical text the BSP's.
