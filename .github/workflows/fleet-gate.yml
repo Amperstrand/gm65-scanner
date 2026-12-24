@@ -1,0 +1,28 @@
+name: Fleet gate
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  # The fleet's gate, defined once for every repository: format, clippy and
+  # the host tests — and, opted in here, the MSRV on exactly the toolchain it
+  # names, unused dependencies, and cargo deny. Pinned by commit; a pin moves
+  # on purpose. This repository's own CI (feature checks, cross-compiles,
+  # pages) is ci.yml and stays as it is.
+  gate:
+    name: The fleet's gate
+    uses: Amperstrand/.github/.github/workflows/rust-embedded.yml@f2f5ee39349d6931c48fa4b133508f4bd045676b
+    with:
+      toolchain: "1.99.0"
+      # The firmware binary is no_std with its own panic handler; the host
+      # cannot build its test target, and the panic strategy it needs is not
+      # the host's. Its cross-compiles live in ci.yml.
+      clippy-flags: "--workspace --exclude stm32f469i-disco-scanner"
+      msrv: "1.91.0"
+      msrv-flags: "--workspace --exclude stm32f469i-disco-scanner"
+      unused-deps: true
+      cargo-deny: true
