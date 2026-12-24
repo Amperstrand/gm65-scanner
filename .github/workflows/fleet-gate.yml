@@ -19,7 +19,7 @@ jobs:
   # spec quotes, the publish dry run.
   gate:
     name: The fleet's gate
-    uses: Amperstrand/.github/.github/workflows/rust-embedded.yml@48a535b9a832274462fb39bbb0a0515d4077b15f
+    uses: Amperstrand/.github/.github/workflows/rust-embedded.yml@f05bb472a95bb89c24a4dc5b0f1169acdf042d87
     with:
       toolchain: "stable"
       locked: true
